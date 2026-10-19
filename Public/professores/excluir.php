@@ -53,11 +53,14 @@ try {
             die('Sessão inválida. Atualize a página e tente novamente.');
         }
 
-        $stmt = $pdo->prepare(
-            'DELETE FROM professores WHERE id = :id'
+       $stmt = $pdo->prepare(
+            'UPDATE professores
+            SET excluido_em = CURRENT_TIMESTAMP
+            WHERE id = :id
+            AND excluido_em IS NULL'
         );
 
-        $stmt->execute(['id' => $id]);
+            $stmt->execute(['id' => $id]);
 
         header('Location: ' . BASE_URL . '/professores/index.php?sucesso=excluido');
         exit;

@@ -283,7 +283,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                         class="btn btn-sm btn-outline-danger"
                                         title="Ocultar disciplina"
                                     >
-                                        <i class="bi bi-eye-slash"></i>
+                                       <i class="bi bi-trash"></i>
                                     </a>
                                 </td>
                             </tr>

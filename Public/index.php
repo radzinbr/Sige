@@ -1,8 +1,46 @@
 <?php
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../config/database.php';
 
 $currentPage = "inicio";
+
+// Conexão com o banco de dados
+$database = new Database();
+$pdo = $database->connect();
+
+// Quantidade de alunos ativos
+// Total de alunos ativos
+$totalAlunos = $pdo->query("
+    SELECT COUNT(*)
+    FROM alunos a
+    WHERE a.status = 'ativo'
+      AND a.excluido_em IS NULL
+")->fetchColumn();
+
+// Total de professores ativos
+$totalProfessores = $pdo->query("
+    SELECT COUNT(*)
+    FROM professores p
+    WHERE p.status = 'ativo'
+      AND p.excluido_em IS NULL
+")->fetchColumn();
+
+// Total de turmas ativas
+$totalTurmas = $pdo->query("
+    SELECT COUNT(*)
+    FROM turmas t
+    WHERE t.status = 'ativa'
+      AND t.excluido_em IS NULL
+")->fetchColumn();
+
+// Total de disciplinas ativas
+$totalDisciplinas = $pdo->query("
+    SELECT COUNT(*)
+    FROM disciplinas d
+    WHERE d.status = 'ativa'
+")->fetchColumn();
+
 
 include __DIR__ . '/../views/layouts/header.php';
 include __DIR__ . '/../views/layouts/sidebar.php';
@@ -66,7 +104,7 @@ include __DIR__ . '/../views/layouts/sidebar.php';
                         </span>
 
                         <h3 class="dashboard-card-value">
-                            0
+                             <?= (int) $totalAlunos ?>
                         </h3>
 
                         <small class="text-muted">
@@ -98,7 +136,7 @@ include __DIR__ . '/../views/layouts/sidebar.php';
                         </span>
 
                         <h3 class="dashboard-card-value">
-                            0
+                              <?= (int) $totalProfessores  ?>
                         </h3>
 
                         <small class="text-muted">
@@ -130,7 +168,7 @@ include __DIR__ . '/../views/layouts/sidebar.php';
                         </span>
 
                         <h3 class="dashboard-card-value">
-                            0
+                              <?= (int) $totalTurmas ?>
                         </h3>
 
                         <small class="text-muted">
@@ -162,7 +200,8 @@ include __DIR__ . '/../views/layouts/sidebar.php';
                         </span>
 
                         <h3 class="dashboard-card-value">
-                            0
+                            
+                         <?= (int) $totalDisciplinas  ?>
                         </h3>
 
                         <small class="text-muted">

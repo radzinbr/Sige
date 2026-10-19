@@ -237,7 +237,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
 
                         <div class="col-md-6">
                             <label for="especialidade" class="form-label">
-                                Especialidade
+                               Materia atribuida 
                             </label>
 
                             <input
