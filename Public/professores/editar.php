@@ -41,6 +41,26 @@ $valores = [
 $erros = [];
 $pdo = null;
 $professor = null;
+$disciplinas = [];
+
+
+try {
+    $database = new Database();
+    $pdo = $database->connect();
+
+    $stmtDisciplinas = $pdo->query(
+        "SELECT nome
+         FROM disciplinas
+         WHERE status = 'ativa'
+           AND excluido_em IS NULL
+         ORDER BY nome ASC"
+    );
+
+    $disciplinas = $stmtDisciplinas->fetchAll(PDO::FETCH_COLUMN);
+
+} catch (Throwable $e) {
+    $erros[] = 'Não foi possível carregar os dados do banco de dados.';
+}
 
 try {
     $database = new Database();
@@ -235,21 +255,40 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-6">
+                                <div class="col-md-6">
                             <label for="especialidade" class="form-label">
-                               Materia atribuida 
+                                Materia atribuida
                             </label>
 
-                            <input
-                                type="text"
-                                class="form-control"
+                            <select
+                                class="form-select"
                                 id="especialidade"
                                 name="especialidade"
-                                maxlength="100"
-                                value="<?= e($valores['especialidade']) ?>"
-                                placeholder="Ex.: Matemática, História, Informática"
                             >
-                        </div>
+                                <option value="">
+                                    Selecione uma disciplina
+                                </option>
+
+                                <?php foreach ($disciplinas as $disciplina): ?>
+                                    <option
+                                        value="<?= e($disciplina) ?>"
+                                        <?= $valores['especialidade'] === $disciplina
+                                            ? 'selected'
+                                            : '' ?>
+                                    >
+                                        <?= e($disciplina) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+
+                            <?php if (empty($disciplinas)): ?>
+                                <div class="form-text text-warning">
+                                    Nenhuma disciplina ativa cadastrada.
+                                    Cadastre uma disciplina antes de selecionar
+                                    uma especialidade.
+                                </div>
+                            <?php endif; ?>
+                        </div>                
 
                         <div class="col-md-6">
                             <label for="email" class="form-label">E-mail</label>

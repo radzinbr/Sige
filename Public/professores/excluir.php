@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -19,25 +18,25 @@ if (empty($_SESSION['csrf_token'])) {
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
-}
-
-if (!$id || $id < 1) {
-    header('Location: ' . BASE_URL . '/professores/index.php?erro=id_invalido');
+if (!$id) {
+    header('Location: ' . BASE_URL . '/professores/index.php?erro=nao_encontrado');
     exit;
 }
+
+$erro = null;
+$pdo = null;
+$professor = null;
 
 try {
     $database = new Database();
     $pdo = $database->connect();
 
-    $stmt = $pdo->prepare(
-        'SELECT id, nome_completo, cpf, especialidade, status
-         FROM professores
-         WHERE id = :id'
-    );
-
+    // Busca o professor garantindo que ele já não esteja excluído
+    $stmt = $pdo->prepare("
+        SELECT id, nome_completo, cpf, especialidade, status 
+        FROM professores 
+        WHERE id = :id AND excluido_em IS NULL
+    ");
     $stmt->execute(['id' => $id]);
     $professor = $stmt->fetch();
 
@@ -46,114 +45,117 @@ try {
         exit;
     }
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $token = (string) ($_POST['csrf_token'] ?? '');
+} catch (Throwable $e) {
+    $erro = 'Não foi possível carregar os detalhes do professor.';
+}
 
-        if (!hash_equals($_SESSION['csrf_token'], $token)) {
-            die('Sessão inválida. Atualize a página e tente novamente.');
-        }
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = (string) ($_POST['csrf_token'] ?? '');
 
-       $stmt = $pdo->prepare(
-            'UPDATE professores
-            SET excluido_em = CURRENT_TIMESTAMP
-            WHERE id = :id
-            AND excluido_em IS NULL'
-        );
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $erro = 'Sessão inválida. Atualize a página e tente novamente.';
+    }
 
+    if (!$erro && $pdo !== null) {
+        try {
+            // Exclusão Lógica
+            $sql = "UPDATE professores SET excluido_em = CURRENT_TIMESTAMP WHERE id = :id AND excluido_em IS NULL";
+            $stmt = $pdo->prepare($sql);
             $stmt->execute(['id' => $id]);
 
-        header('Location: ' . BASE_URL . '/professores/index.php?sucesso=excluido');
-        exit;
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+            header('Location: ' . BASE_URL . '/professores/index.php?sucesso=excluido');
+            exit;
+
+        } catch (Throwable $e) {
+            $erro = 'Ocorreu um erro ao tentar excluir o professor. Tente novamente.';
+        }
     }
-} catch (PDOException $e) {
-    if ($e->getCode() === '23000') {
-        $erro = 'Não é possível excluir este professor porque ele possui vínculos com outras informações do sistema. Considere alterar seu status para inativo.';
-    } else {
-        $erro = 'Não foi possível realizar a operação no banco de dados.';
-    }
-} catch (Exception $e) {
-    $erro = 'Não foi possível conectar ao banco de dados.';
 }
-require_once __DIR__ . '/../../views/layouts/sidebar.php';
+
 require_once __DIR__ . '/../../views/layouts/header.php';
+require_once __DIR__ . '/../../views/layouts/sidebar.php';
 ?>
 
 <div class="content">
+
     <div class="page-header">
         <div>
-            <h1>Excluir professor</h1>
-            <p>Confirme a exclusão do cadastro selecionado.</p>
+            <h1 class="h3 mb-1">Excluir professor</h1>
+            <p class="text-secondary mb-0">Arquive o cadastro selecionado.</p>
         </div>
 
-        <a
-            href="<?= BASE_URL ?>/professores/index.php"
-            class="btn btn-outline-secondary"
-        >
-            <i class="bi bi-arrow-left"></i>
-            Voltar
+        <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Voltar
         </a>
     </div>
 
-    <?php if (isset($erro)): ?>
+    <?php if ($erro): ?>
         <div class="alert alert-danger" role="alert">
-            <?= e($erro) ?>
+            <i class="bi bi-exclamation-triangle-fill me-2"></i> <?= e($erro) ?>
         </div>
     <?php endif; ?>
 
-    <div class="dashboard-panel">
-        <div class="p-4">
-            <div class="alert alert-warning">
-                <i class="bi bi-exclamation-triangle"></i>
-                Tem certeza de que deseja excluir este professor?
-                Esta ação não poderá ser desfeita.
-            </div>
+    <?php if ($professor && !$erro): ?>
+        <div class="row">
+            <div class="col-md-8 col-lg-6 mx-auto">
+                <div class="dashboard-panel border-danger">
+                    <div class="dashboard-panel-header text-danger bg-danger bg-opacity-10">
+                        <h2 class="h5 mb-0">
+                            <i class="bi bi-exclamation-triangle me-2"></i> Confirmação de Exclusão
+                        </h2>
+                    </div>
 
-            <p>
-                <strong>Nome:</strong>
-                <?= e($professor['nome_completo']) ?>
-            </p>
+                    <div class="p-4">
+                        <p class="mb-4">
+                            Você está prestes a excluir este professor do sistema.
+                        </p>
 
-            <p>
-                <strong>CPF:</strong>
-                <?= e($professor['cpf'] ?: 'Não informado') ?>
-            </p>
+                        <div class="card bg-light mb-4 border-0">
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-4 text-secondary">Nome</dt>
+                                    <dd class="col-sm-8 fw-semibold"><?= e($professor['nome_completo']) ?></dd>
 
-            <p>
-                <strong>Especialidade:</strong>
-                <?= e($professor['especialidade'] ?: 'Não informada') ?>
-            </p>
+                                    <dt class="col-sm-4 text-secondary">CPF</dt>
+                                    <dd class="col-sm-8"><?= e($professor['cpf'] ?: 'Não informado') ?></dd>
 
-            <p>
-                <strong>Status:</strong>
-                <?= e(ucfirst($professor['status'])) ?>
-            </p>
+                                    <dt class="col-sm-4 text-secondary">Especialidade</dt>
+                                    <dd class="col-sm-8"><?= e($professor['especialidade'] ?: 'Não informada') ?></dd>
 
-            <form method="POST" action="">
-                <input type="hidden" name="id" value="<?= (int) $id ?>">
+                                    <dt class="col-sm-4 text-secondary">Status</dt>
+                                    <dd class="col-sm-8">
+                                        <span class="badge text-bg-<?= $professor['status'] === 'ativo' ? 'success' : 'secondary' ?>">
+                                            <?= e(ucfirst($professor['status'])) ?>
+                                        </span>
+                                    </dd>
+                                </dl>
+                            </div>
+                        </div>
 
-                <input
-                    type="hidden"
-                    name="csrf_token"
-                    value="<?= e($_SESSION['csrf_token']) ?>"
-                >
+                        <div class="alert alert-warning mb-4" role="alert">
+                            <strong>Atenção:</strong> Esta é uma exclusão lógica. O cadastro será arquivado e ocultado de novas listagens, mas o histórico de disciplinas e turmas antigas vinculadas a este professor será preservado no banco de dados.
+                        </div>
 
-                <div class="form-actions mt-4">
-                    <a
-                        href="<?= BASE_URL ?>/professores/index.php"
-                        class="btn btn-outline-secondary"
-                    >
-                        Cancelar
-                    </a>
-
-                    <button type="submit" class="btn btn-danger">
-                        <i class="bi bi-trash"></i>
-                        Confirmar exclusão
-                    </button>
+                        <form method="POST" action="<?= BASE_URL ?>/professores/excluir.php?id=<?= (int) $professor['id'] ?>">
+                            <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+                            
+                            <div class="d-flex justify-content-end gap-2">
+                                <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">
+                                    Cancelar
+                                </a>
+                                <button type="submit" class="btn btn-danger">
+                                    <i class="bi bi-trash me-1"></i> Confirmar Exclusão
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
-            </form>
+            </div>
         </div>
-    </div>
+    <?php endif; ?>
+
 </div>
 
 <?php require_once __DIR__ . '/../../views/layouts/footer.php'; ?>
-```
