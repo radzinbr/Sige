@@ -2,6 +2,14 @@
 
 $currentPage = $currentPage ?? 'inicio';
 
+// Dados do usuário logado na sessão (com fallback caso seja acessado sem passar pelo login)
+$nomeUsuario = $_SESSION['usuario_nome'] ?? 'Usuário';
+$perfilUsuario = $_SESSION['usuario_perfil'] ?? 'Convidado';
+$perfilTexto = ($perfilUsuario === 'admin') ? 'Administrador' : 'Professor';
+
+// Pega a inicial do nome para o avatar dinâmico
+$inicialUsuario = mb_strtoupper(mb_substr($nomeUsuario, 0, 1, 'UTF-8'), 'UTF-8');
+
 ?>
 
 <aside class="sidebar">
@@ -134,22 +142,26 @@ $currentPage = $currentPage ?? 'inicio';
     </nav>
 
 
-    <!-- Usuário -->
-    <div class="sidebar-user">
+    <!-- Usuário e Logout -->
+    <div class="sidebar-user d-flex justify-content-between align-items-center">
+        
+        <div class="d-flex align-items-center gap-2 overflow-hidden">
+            <div class="user-avatar flex-shrink-0">
+                <?= e($inicialUsuario) ?>
+            </div>
 
-        <div class="user-avatar">
-            R
+            <div class="user-info text-truncate">
+                <strong class="d-block text-truncate" title="<?= e($nomeUsuario) ?>"><?= e($nomeUsuario) ?></strong>
+                <small class="text-secondary"><?= e($perfilTexto) ?></small>
+            </div>
         </div>
 
-        <div class="user-info">
-
-            <strong>Radrin</strong>
-
-            <small>
-                Administrador
-            </small>
-
-        </div>
+        <a href="<?= BASE_URL ?>/logout.php" 
+           class="btn btn-sm btn-outline-danger border-0 flex-shrink-0" 
+           title="Sair do sistema"
+           aria-label="Sair do sistema">
+            <i class="bi bi-box-arrow-right fs-5"></i>
+        </a>
 
     </div>
 

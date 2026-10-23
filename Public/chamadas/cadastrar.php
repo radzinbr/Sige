@@ -1,7 +1,7 @@
 <?php
 
 session_start();
-
+require_once __DIR__ . '/../../config/auth.php'; // Protege a página exigindo login
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 
@@ -40,7 +40,7 @@ try {
         SELECT 
             dt.id, 
             t.nome AS turma_nome, 
-            t.ano_letivo, 
+            t.ano_letivo,   
             d.nome AS disciplina_nome, 
             p.nome_completo AS professor_nome
         FROM disciplinas_turmas dt

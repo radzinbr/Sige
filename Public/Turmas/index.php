@@ -1,7 +1,9 @@
-
 <?php
 
+session_start();
 
+// Protege a página exigindo login
+require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 
@@ -55,26 +57,24 @@ try {
             ON m.turma_id = t.id
             AND m.ano_letivo = t.ano_letivo
         WHERE 1 = 1
-         AND excluido_em IS NULL
+         AND t.excluido_em IS NULL
     ";
 
     $parametros = [];
 
-   
-if ($busca !== '') {
-    $sql .= " AND (
-        t.nome LIKE :busca_nome
-        OR t.serie LIKE :busca_serie
-        OR t.sala LIKE :busca_sala
-    )";
+    if ($busca !== '') {
+        $sql .= " AND (
+            t.nome LIKE :busca_nome
+            OR t.serie LIKE :busca_serie
+            OR t.sala LIKE :busca_sala
+        )";
 
-    $termoBusca = '%' . $busca . '%';
+        $termoBusca = '%' . $busca . '%';
 
-    $parametros['busca_nome'] = $termoBusca;
-    $parametros['busca_serie'] = $termoBusca;
-    $parametros['busca_sala'] = $termoBusca;
-}
-
+        $parametros['busca_nome'] = $termoBusca;
+        $parametros['busca_serie'] = $termoBusca;
+        $parametros['busca_sala'] = $termoBusca;
+    }
 
     if ($ano !== '' && ctype_digit($ano)) {
         $sql .= " AND t.ano_letivo = :ano";
@@ -111,7 +111,8 @@ if ($busca !== '') {
 }
 
 require_once __DIR__ . '/../../views/layouts/header.php';
-require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
+require_once __DIR__ . '/../../views/layouts/sidebar.php'; 
+?>
 
 <main class="content">
 
@@ -123,10 +124,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
             </p>
         </div>
 
-        <a
-            href="<?= BASE_URL ?>/turmas/cadastrar.php"
-            class="btn btn-primary"
-        >
+        <a href="<?= BASE_URL ?>/turmas/cadastrar.php" class="btn btn-primary">
             <i class="bi bi-plus-lg me-1"></i>
             Nova turma
         </a>
@@ -137,20 +135,20 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
             Turma cadastrada com sucesso!
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
+    <?php endif; ?>
 
-        <?php if (isset($_GET['sucesso']) && $_GET['sucesso'] === 'atualizada'): ?>
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        Turma atualizada com sucesso!
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
+    <?php if (isset($_GET['sucesso']) && $_GET['sucesso'] === 'atualizada'): ?>
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            Turma atualizada com sucesso!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    <?php endif; ?>
     
     <?php if (isset($_GET['sucesso']) && $_GET['sucesso'] === 'excluida'): ?>
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        Turma excluída com sucesso!
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-<?php endif; ?>
-<?php endif; ?>
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            Turma excluída com sucesso!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
     <?php endif; ?>
 
     <?php if ($erro): ?>
@@ -176,7 +174,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                         <label for="busca" class="form-label">
                             Pesquisar
                         </label>
-
                         <input
                             type="search"
                             name="busca"
@@ -191,10 +188,8 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                         <label for="ano" class="form-label">
                             Ano letivo
                         </label>
-
                         <select name="ano" id="ano" class="form-select">
                             <option value="">Todos os anos</option>
-
                             <?php foreach ($anos as $anoDisponivel): ?>
                                 <option
                                     value="<?= e($anoDisponivel) ?>"
@@ -210,18 +205,11 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                         <label for="status" class="form-label">
                             Status
                         </label>
-
                         <select name="status" id="status" class="form-select">
                             <option value="">Todos</option>
-                            <option value="ativa" <?= $status === 'ativa' ? 'selected' : '' ?>>
-                                Ativa
-                            </option>
-                            <option value="inativa" <?= $status === 'inativa' ? 'selected' : '' ?>>
-                                Inativa
-                            </option>
-                            <option value="concluida" <?= $status === 'concluida' ? 'selected' : '' ?>>
-                                Concluída
-                            </option>
+                            <option value="ativa" <?= $status === 'ativa' ? 'selected' : '' ?>>Ativa</option>
+                            <option value="inativa" <?= $status === 'inativa' ? 'selected' : '' ?>>Inativa</option>
+                            <option value="concluida" <?= $status === 'concluida' ? 'selected' : '' ?>>Concluída</option>
                         </select>
                     </div>
 
@@ -233,10 +221,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                     </div>
 
                     <div class="col-12">
-                        <a
-                            href="<?= BASE_URL ?>/turmas/index.php"
-                            class="btn btn-outline-secondary btn-sm"
-                        >
+                        <a href="<?= BASE_URL ?>/turmas/index.php" class="btn btn-outline-secondary btn-sm">
                             Limpar filtros
                         </a>
                     </div>
@@ -247,17 +232,11 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
 
                     <div class="empty-state text-center py-5">
                         <i class="bi bi-people fs-1 text-secondary"></i>
-
                         <h3 class="h5 mt-3">Nenhuma turma encontrada</h3>
-
                         <p class="text-secondary">
                             Cadastre uma turma ou altere os filtros da pesquisa.
                         </p>
-
-                        <a
-                            href="<?= BASE_URL ?>/turmas/cadastrar.php"
-                            class="btn btn-primary"
-                        >
+                        <a href="<?= BASE_URL ?>/turmas/cadastrar.php" class="btn btn-primary">
                             Cadastrar primeira turma
                         </a>
                     </div>
@@ -284,7 +263,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                                     <tr>
                                         <td>
                                             <strong><?= e($turma['nome']) ?></strong>
-
                                             <?php if (!empty($turma['serie'])): ?>
                                                 <div class="small text-secondary">
                                                     <?= e($turma['serie']) ?>
@@ -310,7 +288,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
 
                                         <td>
                                             <?= (int) $turma['total_alunos'] ?>
-
                                             <?php if ($turma['capacidade'] !== null): ?>
                                                 <span class="text-secondary small">
                                                     / <?= (int) $turma['capacidade'] ?>
@@ -325,42 +302,36 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php'; ?>
                                                 'inativa' => 'secondary',
                                                 'concluida' => 'info'
                                             ];
-
                                             $cor = $statusTurma[$turma['status']] ?? 'secondary';
-
                                             $nomesStatus = [
                                                 'ativa' => 'Ativa',
                                                 'inativa' => 'Inativa',
                                                 'concluida' => 'Concluída'
                                             ];
                                             ?>
-
                                             <span class="badge text-bg-<?= e($cor) ?>">
                                                 <?= e($nomesStatus[$turma['status']] ?? $turma['status']) ?>
                                             </span>
                                         </td>
 
-                                       
-                                            <td class="text-end">
-                                                <a
-                                                    href="<?= BASE_URL ?>/turmas/editar.php?id=<?= (int) $turma['id'] ?>"
-                                                    class="btn btn-sm btn-outline-primary"
-                                                    title="Editar turma"
-                                                    aria-label="Editar turma"
-                                                >
-                                                    <i class="bi bi-pencil"></i>
-                                                </a>
-
-                                                <a
-                                                    href="<?= BASE_URL ?>/turmas/excluir.php?id=<?= (int) $turma['id'] ?>"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    title="Excluir turma"
-                                                    aria-label="Excluir turma"
-                                                >
-                                                    <i class="bi bi-trash"></i>
-                                                </a>
-                                            </td>
-
+                                        <td class="text-end">
+                                            <a
+                                                href="<?= BASE_URL ?>/turmas/editar.php?id=<?= (int) $turma['id'] ?>"
+                                                class="btn btn-sm btn-outline-primary"
+                                                title="Editar turma"
+                                                aria-label="Editar turma"
+                                            >
+                                                <i class="bi bi-pencil"></i>
+                                            </a>
+                                            <a
+                                                href="<?= BASE_URL ?>/turmas/excluir.php?id=<?= (int) $turma['id'] ?>"
+                                                class="btn btn-sm btn-outline-danger"
+                                                title="Excluir turma"
+                                                aria-label="Excluir turma"
+                                            >
+                                                <i class="bi bi-trash"></i>
+                                            </a>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>

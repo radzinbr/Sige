@@ -1,9 +1,10 @@
 
 <?php
 
+
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
-
+require_once __DIR__ . '/../../config/auth.php';
 $currentPage = 'alunos';
 
 $alunos = [];
@@ -22,61 +23,58 @@ if (!$turmaId || $turmaId <= 0) {
     $turmaId = null;
 }
 
+// Exemplo da estrutura completa da lógica de carregamento no topo do public/alunos/index.php
+
+
+
 try {
     $database = new Database();
     $pdo = $database->connect();
 
-    // Carrega as turmas disponíveis para o filtro.
-    $stmtTurmas = $pdo->query(
-        'SELECT id, nome
-         FROM turmas
-         ORDER BY nome'
-    );
-
+    // 1. Carrega as turmas disponíveis para o filtro
+    $stmtTurmas = $pdo->query("
+        SELECT id, nome, ano_letivo 
+        FROM turmas 
+        WHERE status = 'ativa' AND excluido_em IS NULL 
+        ORDER BY ano_letivo DESC, nome ASC
+    ");
     $turmas = $stmtTurmas->fetchAll();
 
-   // Monta a consulta de alunos.
-$sql = "
-    SELECT
-        a.id,
-        a.matricula,
-        a.nome_completo,
-        a.data_nascimento,
-        a.status,
-        t.nome AS turma_nome
-    FROM alunos a
-    LEFT JOIN matriculas m
-        ON m.aluno_id = a.id
-        AND m.ano_letivo = YEAR(CURDATE())
-        AND m.status = 'ativa'
-    LEFT JOIN turmas t
-        ON t.id = m.turma_id
-    WHERE 1 = 1
-        AND a.excluido_em IS NULL
-";
+    // 2. Monta a consulta de alunos com suporte a busca, filtro de turma e status
+    $sql = "
+        SELECT
+            a.id,
+            a.matricula,
+            a.nome_completo,
+            a.data_nascimento,
+            a.status,
+            t.nome AS turma_nome,
+            t.ano_letivo
+        FROM alunos a
+        LEFT JOIN matriculas m
+            ON m.aluno_id = a.id
+            AND m.status = 'ativa'
+        LEFT JOIN turmas t
+            ON t.id = m.turma_id
+        WHERE a.excluido_em IS NULL
+    ";
 
     $params = [];
 
-    // Busca por nome ou matrícula.
+    // Busca por nome ou matrícula
     if ($busca !== '') {
-        $sql .= "
-            AND (
-                a.nome_completo LIKE :nome
-                OR a.matricula LIKE :matricula
-            )
-        ";
-
+        $sql .= " AND (a.nome_completo LIKE :nome OR a.matricula LIKE :matricula)";
         $params['nome'] = '%' . $busca . '%';
         $params['matricula'] = '%' . $busca . '%';
     }
 
-    // Filtra pela turma.
-    if ($turmaId !== null) {
+    // Filtra pela turma selecionada
+    if ($turmaId !== null && $turmaId > 0) {
         $sql .= " AND t.id = :turma_id";
         $params['turma_id'] = $turmaId;
     }
 
-    // Filtra pelo status do aluno.
+    // Filtra pelo status do aluno
     if ($status !== '') {
         $sql .= " AND a.status = :status";
         $params['status'] = $status;
@@ -86,10 +84,9 @@ $sql = "
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
-
     $alunos = $stmt->fetchAll();
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
     $erro = 'Não foi possível carregar os alunos. Verifique a conexão e a estrutura do banco de dados.';
 }
 
@@ -196,7 +193,7 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                 name="turma"
                                 class="form-select"
                             >
-                                <option value="">Todas as turmas</option>
+                                    <option value="">Todas as turmas</option>
 
                                 <?php foreach ($turmas as $turma): ?>
                                     <option
@@ -325,7 +322,11 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                     </td>
 
                                     <td>
-                                        <?= e($aluno['turma_nome'] ?? 'Sem turma') ?>
+                                        <?php if ($aluno['turma_nome']): ?>
+                                            <?= e($aluno['turma_nome']) ?> (<?= e($aluno['ano_letivo']) ?>)
+                                        <?php else: ?>
+                                            Sem turma
+                                        <?php endif; ?>
                                     </td>
 
                                     <td>

@@ -4,6 +4,7 @@ session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/auth.php';
 
 $currentPage = "configuracoes";
 
@@ -12,40 +13,36 @@ function e($valor): string
     return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8');
 }
 
-if (empty($_SESSION['csrf_token'])) {$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// ============================================================================
-// MOCK DE SESSÃO (APENAS PARA TESTE)
-// Como o login ainda não existe, forçamos o sistema a "pensar" que o Admin 
-// (ID 1 do nosso SQL de teste) está logado. 
-if (empty($_SESSION['usuario_id'])) {$_SESSION['usuario_id'] = 1; 
-    $_SESSION['usuario_perfil'] = 'admin';
-}
-// ============================================================================
-
-$usuarioId = (int)$_SESSION['usuario_id'];
-$erros = [];$pdo = null;
+$usuarioId = (int)($_SESSION['usuario_id'] ?? 1);
+$erros = [];
+$pdo = null;
 $usuario = null;
 
 try {
     $database = new Database();
-    $pdo =$database->connect();
+    $pdo = $database->connect();
 
-    $stmt =$pdo->prepare("SELECT id, nome, email, perfil FROM usuarios WHERE id = :id");
-    $stmt->execute(['id' =>$usuarioId]);
-    $usuario =$stmt->fetch();
+    $stmt = $pdo->prepare("SELECT id, nome, email, perfil FROM usuarios WHERE id = :id");
+    $stmt->execute(['id' => $usuarioId]);
+    $usuario = $stmt->fetch();
 
-    if (!$usuario) {$erros[] = "Usuário não encontrado. O banco de dados foi atualizado com a tabela de usuários?";
+    if (!$usuario) {
+        $erros[] = "Usuário não encontrado. O banco de dados foi atualizado com a tabela de usuários?";
     }
 
-} catch (Throwable $e) {$erros[] = 'Não foi possível carregar os dados do usuário. Verifique se a tabela `usuarios` foi criada.';
+} catch (Throwable $e) {
+    $erros[] = 'Não foi possível carregar os dados do usuário. Verifique se a tabela `usuarios` foi criada.';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' &&$usuario) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $usuario) {
     
     $token = (string) ($_POST['csrf_token'] ?? '');
-    if (!hash_equals($_SESSION['csrf_token'], $token)) {$erros[] = 'Sessão inválida. Atualize a página e tente novamente.';
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $erros[] = 'Sessão inválida. Atualize a página e tente novamente.';
     }
 
     $nome = trim((string) ($_POST['nome'] ?? ''));
@@ -55,48 +52,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' &&$usuario) {
     $novaSenha = trim((string) ($_POST['nova_senha'] ?? ''));
     $confirmaSenha = trim((string) ($_POST['confirma_senha'] ?? ''));
 
-    if ($nome === '') {$erros[] = 'O nome não pode ficar em branco.';
+    if ($nome === '') {
+        $erros[] = 'O nome não pode ficar em branco.';
     }
 
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {$erros[] = 'Informe um e-mail válido.';
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $erros[] = 'Informe um e-mail válido.';
     }
 
     // Se o usuário preencheu o campo de nova senha, validamos a troca
     $alterarSenha = false;
-    if ($novaSenha !== '') {$alterarSenha = true;
+    if ($novaSenha !== '') {
+        $alterarSenha = true;
         
-        if ($senhaAtual === '') {$erros[] = 'Para trocar a senha, você deve informar sua senha atual.';
+        if ($senhaAtual === '') {
+            $erros[] = 'Para trocar a senha, você deve informar sua senha atual.';
         }
         
-        if (strlen($novaSenha) < 6) {$erros[] = 'A nova senha deve ter pelo menos 6 caracteres.';
+        if (strlen($novaSenha) < 6) {
+            $erros[] = 'A nova senha deve ter pelo menos 6 caracteres.';
         }
 
-        if ($novaSenha !== $confirmaSenha) {$erros[] = 'A nova senha e a confirmação não conferem.';
+        if ($novaSenha !== $confirmaSenha) {
+            $erros[] = 'A nova senha e a confirmação não conferem.';
         }
     }
 
-    if (empty($erros) &&$pdo !== null) {
+    if (empty($erros) && $pdo !== null) {
         try {
             // Verificar se o email já está em uso por OUTRO usuário
-            $stmtEmail =$pdo->prepare("SELECT id FROM usuarios WHERE email = :email AND id != :id");
-            $stmtEmail->execute(['email' => $email, 'id' =>$usuarioId]);
-            if ($stmtEmail->fetch()) {$erros[] = 'Este e-mail já está sendo utilizado por outro usuário no sistema.';
+            $stmtEmail = $pdo->prepare("SELECT id FROM usuarios WHERE email = :email AND id != :id");
+            $stmtEmail->execute(['email' => $email, 'id' => $usuarioId]);
+            if ($stmtEmail->fetch()) {
+                $erros[] = 'Este e-mail já está sendo utilizado por outro usuário no sistema.';
             }
 
             // Se for trocar senha, verificar se a senha atual está correta
-            if (empty($erros) &&$alterarSenha) {
-                $stmtSenha =$pdo->prepare("SELECT senha FROM usuarios WHERE id = :id");
-                $stmtSenha->execute(['id' =>$usuarioId]);
-                $hashBanco =$stmtSenha->fetchColumn();
+            if (empty($erros) && $alterarSenha) {
+                $stmtSenha = $pdo->prepare("SELECT senha FROM usuarios WHERE id = :id");
+                $stmtSenha->execute(['id' => $usuarioId]);
+                $hashBanco = $stmtSenha->fetchColumn();
 
-                if (!password_verify($senhaAtual, $hashBanco)) {$erros[] = 'A senha atual informada está incorreta.';
+                if (!password_verify($senhaAtual, $hashBanco)) {
+                    $erros[] = 'A senha atual informada está incorreta.';
                 }
             }
 
-            if (empty($erros)) {$pdo->beginTransaction();
+            if (empty($erros)) {
+                $pdo->beginTransaction();
 
                 // Atualiza Dados Básicos
-                $stmtUpdate =$pdo->prepare("UPDATE usuarios SET nome = :nome, email = :email WHERE id = :id");
+                $stmtUpdate = $pdo->prepare("UPDATE usuarios SET nome = :nome, email = :email WHERE id = :id");
                 $stmtUpdate->execute([
                     'nome' => $nome,
                     'email' => $email,
@@ -106,27 +112,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' &&$usuario) {
                 // Atualiza Senha (se solicitada)
                 if ($alterarSenha) {
                     $hashNovaSenha = password_hash($novaSenha, PASSWORD_DEFAULT);
-                    $stmtUpdateSenha =$pdo->prepare("UPDATE usuarios SET senha = :senha WHERE id = :id");
+                    $stmtUpdateSenha = $pdo->prepare("UPDATE usuarios SET senha = :senha WHERE id = :id");
                     $stmtUpdateSenha->execute([
                         'senha' => $hashNovaSenha,
                         'id' => $usuarioId
                     ]);
                 }
 
-                $pdo->commit();$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                $pdo->commit();
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                 header('Location: ' . BASE_URL . '/configuracoes/index.php?sucesso=1');
                 exit;
             }
 
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {$pdo->rollBack();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
             }
             $erros[] = 'Ocorreu um erro interno ao salvar as configurações.';
         }
     } else {
         // Preservar os dados digitados se houver erro
-        $usuario['nome'] =$nome;
-        $usuario['email'] =$email;
+        if ($usuario) {
+            $usuario['nome'] = $nome;
+            $usuario['email'] = $email;
+        }
     }
 }
 
@@ -154,7 +164,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
         <div class="alert alert-danger" role="alert">
             <strong>Ocorreram problemas:</strong>
             <ul class="mb-0 mt-2">
-                <?php foreach ($erros as$erro): ?>
+                <?php foreach ($erros as $erro): ?>
                     <li><?= e($erro) ?></li>
                 <?php endforeach; ?>
             </ul>
@@ -162,7 +172,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <?php endif; ?>
 
     <?php if ($usuario): ?>
-        <div class="row">
+        <div class="row g-4">
             <div class="col-lg-8">
                 <form method="POST" action="<?= BASE_URL ?>/configuracoes/index.php">
                     <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
@@ -228,22 +238,39 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
             </div>
             
             <div class="col-lg-4">
-                <div class="dashboard-panel bg-light">
+                <div class="dashboard-panel bg-light mb-4">
                     <div class="p-4">
                         <h3 class="h6 fw-bold mb-3"><i class="bi bi-shield-check text-primary me-2"></i>Segurança e Acesso</h3>
                         <p class="text-secondary small">
                             Seu acesso atual define o que você pode visualizar no sistema.
                         </p>
-                        <ul class="text-secondary small ps-3">
+                        <ul class="text-secondary small ps-3 mb-0">
                             <?php if ($usuario['perfil'] === 'admin'): ?>
                                 <li class="mb-2">Você possui acesso de <strong>Administrador</strong>. Pode gerenciar alunos, turmas, professores e configurações gerais.</li>
                             <?php else: ?>
-                                <li class="mb-2">Você possui acesso de <strong>Professor</strong>. Seu acesso é restrito ao lançamento de notas e frequências de suas turmas.</li>
+                                <li class="mb-2">You have <strong>Professor</strong> access. Your role is restricted to grade and attendance management.</li>
                             <?php endif; ?>
                             <li>Não compartilhe sua senha.</li>
                         </ul>
                     </div>
                 </div>
+
+                <?php if ($usuario['perfil'] === 'admin'): ?>
+                    <!-- Painel de Atalho para a Virada de Ano Letivo -->
+                    <div class="dashboard-panel border-warning">
+                        <div class="dashboard-panel-header bg-warning bg-opacity-10 text-warning-emphasis">
+                            <h3 class="h6 mb-0"><i class="bi bi-calendar-event me-2"></i>Gerenciamento Anual</h3>
+                        </div>
+                        <div class="p-4">
+                            <p class="text-secondary small mb-3">
+                                Encerre o ciclo atual, promova os alunos para as turmas seguintes e prepare o sistema para o próximo ano letivo.
+                            </p>
+                            <a href="<?= BASE_URL ?>/configuracoes/virada_ano.php" class="btn btn-warning text-dark fw-semibold w-100">
+                                <i class="bi bi-arrow-repeat me-1"></i> Ir para Virada de Ano
+                            </a>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>

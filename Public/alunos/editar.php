@@ -109,12 +109,13 @@ try {
     ];
 
     // Carrega as turmas ativas e mantém a turma atual disponível.
-    $stmtTurmas = $pdo->prepare("
-        SELECT id, nome
-        FROM turmas
-        WHERE status = 'ativa' OR id = :turma_atual
-        ORDER BY nome
-    ");
+   $stmtTurmas = $pdo->prepare("
+    SELECT id, nome
+    FROM turmas
+    WHERE (status = 'ativa' OR id = :turma_atual)
+      AND excluido_em IS NULL
+    ORDER BY nome ASC
+");
 
     $stmtTurmas->execute([
         'turma_atual' => $aluno['turma'] !== ''

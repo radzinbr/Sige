@@ -1,407 +1,264 @@
-```php
 <?php
 
 session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
+// require_once __DIR__ . '/../../config/auth.php'; // Descomente caso use controle de login
 
-$currentPage = 'professores';   
+$currentPage = "professores";
+
 function e($valor): string
 {
     return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8');
 }
 
-// Token CSRF
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Valores iniciais do formulário
 $valores = [
     'nome_completo' => '',
     'cpf' => '',
-    'especialidade' => '',
     'email' => '',
     'telefone' => '',
-    'status' => 'ativo'
+    'especialidade' => '',
+    'status' => 'ativo',
+    'disciplina_id' => '', // Opcional para associação automática
+    'turma_id' => ''      // Opcional para associação automática
 ];
 
+$disciplinasAtivas = [];
+$turmasAtivas = [];
 $erros = [];
-$disciplinas = [];
 $pdo = null;
 
-// Conectar ao banco e carregar disciplinas ativas
 try {
     $database = new Database();
     $pdo = $database->connect();
 
-    $stmtDisciplinas = $pdo->query(
-        "SELECT nome
-         FROM disciplinas
-         WHERE status = 'ativa'
-           AND excluido_em IS NULL
-         ORDER BY nome ASC"
-    );
+    // Carregar disciplinas ativas
+    $stmtDisciplinas = $pdo->query("SELECT id, nome FROM disciplinas WHERE status = 'ativa' ORDER BY nome ASC");
+    $disciplinasAtivas = $stmtDisciplinas->fetchAll();
 
-    $disciplinas = $stmtDisciplinas->fetchAll(PDO::FETCH_COLUMN);
+    // Carregar turmas ativas
+    $stmtTurmas = $pdo->query("SELECT id, nome, ano_letivo FROM turmas WHERE status = 'ativa' AND excluido_em IS NULL ORDER BY ano_letivo DESC, nome ASC");
+    $turmasAtivas = $stmtTurmas->fetchAll();
 
 } catch (Throwable $e) {
-    $erros[] = 'Não foi possível carregar os dados do banco de dados.';
+    $erros[] = 'Não foi possível carregar as disciplinas e turmas para associação.';
 }
 
-// Processar formulário
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
     foreach ($valores as $campo => $valorPadrao) {
-        $valores[$campo] = trim(
-            (string) ($_POST[$campo] ?? $valorPadrao)
-        );
+        $valores[$campo] = trim((string) ($_POST[$campo] ?? $valorPadrao));
     }
 
-    // Validar token CSRF
     $token = (string) ($_POST['csrf_token'] ?? '');
-
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
         $erros[] = 'Sessão inválida. Atualize a página e tente novamente.';
     }
 
-    // Validar nome
     if ($valores['nome_completo'] === '') {
-        $erros[] = 'O nome completo é obrigatório.';
-    } elseif (strlen($valores['nome_completo']) > 150) {
-        $erros[] = 'O nome deve ter no máximo 150 caracteres.';
+        $erros[] = 'O nome completo do professor é obrigatório.';
     }
 
-    // Validar CPF
-    $cpf = preg_replace('/\D/', '', $valores['cpf']);
+    $disciplinaId = !empty($valores['disciplina_id']) ? (int)$valores['disciplina_id'] : null;
+    $turmaId = !empty($valores['turma_id']) ? (int)$valores['turma_id'] : null;
 
-    if ($valores['cpf'] !== '' && strlen($cpf) !== 11) {
-        $erros[] = 'O CPF deve conter 11 números.';
+    // Regra lógica: Se preencher turma, precisa preencher disciplina (e vice-versa, para fazer sentido na tabela ponte)
+    if (($disciplinaId && !$turmaId) || (!$disciplinaId && $turmaId)) {
+        $erros[] = 'Para realizar a atribuição automática, selecione tanto a disciplina quanto a turma, ou deixe ambas em branco.';
     }
 
-    // Validar especialidade
-    if (
-        $valores['especialidade'] !== ''
-        && !in_array($valores['especialidade'], $disciplinas, true)
-    ) {
-        $erros[] = 'Selecione uma disciplina ativa válida.';
-    }
-
-    // Validar e-mail
-    if ($valores['email'] !== '') {
-        if (strlen($valores['email']) > 150) {
-            $erros[] = 'O e-mail deve ter no máximo 150 caracteres.';
-        } elseif (!filter_var($valores['email'], FILTER_VALIDATE_EMAIL)) {
-            $erros[] = 'Informe um endereço de e-mail válido.';
-        }
-    }
-
-    // Validar telefone
-    if (strlen($valores['telefone']) > 25) {
-        $erros[] = 'O telefone deve ter no máximo 25 caracteres.';
-    }
-
-    // Validar status
-    if (!in_array($valores['status'], ['ativo', 'inativo'], true)) {
-        $erros[] = 'Selecione um status válido.';
-    }
-
-    // Inserir professor somente se não houver erros
     if (empty($erros) && $pdo !== null) {
         try {
-            // Formatar CPF para armazenamento
-            $cpfBanco = null;
+            $pdo->beginTransaction();
 
-            if ($cpf !== '') {
-                $cpfBanco = substr($cpf, 0, 3) . '.'
-                    . substr($cpf, 3, 3) . '.'
-                    . substr($cpf, 6, 3) . '-'
-                    . substr($cpf, 9, 2);
-            }
-
-            $sql = "INSERT INTO professores (
-                        nome_completo,
-                        cpf,
-                        especialidade,
-                        email,
-                        telefone,
-                        status
-                    ) VALUES (
-                        :nome_completo,
-                        :cpf,
-                        :especialidade,
-                        :email,
-                        :telefone,
-                        :status
-                    )";
-
-            $stmt = $pdo->prepare($sql);
-
-            $stmt->execute([
+            // 1. Inserir Professor
+            $sqlProfessor = "INSERT INTO professores (
+                                nome_completo, cpf, email, telefone, especialidade, status
+                             ) VALUES (
+                                :nome_completo, :cpf, :email, :telefone, :especialidade, :status
+                             )";
+            
+            $stmtProf = $pdo->prepare($sqlProfessor);
+            $stmtProf->execute([
                 'nome_completo' => $valores['nome_completo'],
-                'cpf' => $cpfBanco,
-                'especialidade' => $valores['especialidade'] !== ''
-                    ? $valores['especialidade']
-                    : null,
-                'email' => $valores['email'] !== ''
-                    ? $valores['email']
-                    : null,
-                'telefone' => $valores['telefone'] !== ''
-                    ? $valores['telefone']
-                    : null,
+                'cpf' => $valores['cpf'] !== '' ? $valores['cpf'] : null,
+                'email' => $valores['email'] !== '' ? $valores['email'] : null,
+                'telefone' => $valores['telefone'] !== '' ? $valores['telefone'] : null,
+                'especialidade' => $valores['especialidade'] !== '' ? $valores['especialidade'] : null,
                 'status' => $valores['status']
             ]);
 
-            // Renovar token após o cadastro
+            $professorId = $pdo->lastInsertId();
+
+            // 2. Se disciplina e turma foram escolhidas, criar o vínculo em disciplinas_turmas
+            if ($disciplinaId && $turmaId) {
+                // Preenche o campo textual "especialidade" com o nome da disciplina se estiver vazio
+                if ($valores['especialidade'] === '') {
+                    foreach ($disciplinasAtivas as $d) {
+                        if ((int)$d['id'] === $disciplinaId) {
+                            $pdo->prepare("UPDATE professores SET especialidade = :esp WHERE id = :id")
+                                ->execute(['esp' => $d['nome'], 'id' => $professorId]);
+                            break;
+                        }
+                    }
+                }
+
+                $sqlDt = "INSERT INTO disciplinas_turmas (turma_id, disciplina_id, professor_id) 
+                          VALUES (:turma_id, :disciplina_id, :professor_id)";
+                
+                $stmtDt = $pdo->prepare($sqlDt);
+                $stmtDt->execute([
+                    'turma_id' => $turmaId,
+                    'disciplina_id' => $disciplinaId,
+                    'professor_id' => $professorId
+                ]);
+            }
+
+            $pdo->commit();
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-            header(
-                'Location: ' . BASE_URL
-                . '/professores/index.php?sucesso=cadastrado'
-            );
+            header('Location: ' . BASE_URL . '/professores/index.php?sucesso=cadastrado');
             exit;
 
         } catch (PDOException $e) {
-            if ($e->getCode() === '23000') {
-                $erros[] = 'Já existe um professor cadastrado com esse CPF ou outro dado único.';
-            } else {
-                $erros[] = 'Não foi possível cadastrar o professor. Verifique os dados e tente novamente.';
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
             }
+            if ($e->getCode() === '23000') {
+                $erros[] = 'Já existe um professor cadastrado com este CPF ou esta atribuição de turma/disciplina já possui um professor fixo.';
+            } else {
+                $erros[] = 'Erro no banco de dados ao salvar o professor.';
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $erros[] = 'Ocorreu um erro inesperado ao processar o cadastro.';
         }
     }
 }
 
 require_once __DIR__ . '/../../views/layouts/header.php';
-require_once __DIR__ . '/../../views/layouts/sidebar.php'; 
-
+require_once __DIR__ . '/../../views/layouts/sidebar.php';
 ?>
 
-<div class="d-flex">
-    
-    <main class="content flex-grow-1 p-4">
+<div class="content">
 
-        <div class="page-header d-flex justify-content-between align-items-center mb-4">
-            <div>
-                <h1 class="h3 mb-1">Cadastrar professor</h1>
-                <p class="text-muted mb-0">
-                    Preencha os dados para cadastrar um novo professor.
-                </p>
-            </div>
-
-            <a
-                href="<?= BASE_URL ?>/professores/index.php"
-                class="btn btn-outline-secondary"
-            >
-                <i class="bi bi-arrow-left"></i>
-                Voltar
-            </a>
+    <div class="page-header">
+        <div>
+            <h1 class="h3 mb-1">Cadastrar Professor</h1>
+            <p class="text-secondary mb-0">Insira os dados profissionais e atribua opcionalmente a uma turma e disciplina.</p>
         </div>
 
-        <?php if (!empty($erros)): ?>
-            <div class="alert alert-danger" role="alert">
-                <strong>Não foi possível concluir o cadastro:</strong>
+        <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Voltar
+        </a>
+    </div>
 
-                <ul class="mb-0 mt-2">
-                    <?php foreach ($erros as $erro): ?>
-                        <li><?= e($erro) ?></li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
+    <?php if (!empty($erros)): ?>
+        <div class="alert alert-danger" role="alert">
+            <strong>Ocorreram problemas:</strong>
+            <ul class="mb-0 mt-2">
+                <?php foreach ($erros as $erro): ?>
+                    <li><?= e($erro) ?></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    <?php endif; ?>
 
-        <div class="dashboard-panel">
-            <div class="dashboard-panel-header">
-                <h2 class="h5 mb-0">Dados do professor</h2>
-            </div>
-
-            <div class="p-4">
-
-                <form method="POST" action="" autocomplete="on">
-
-                    <input
-                        type="hidden"
-                        name="csrf_token"
-                        value="<?= e($_SESSION['csrf_token']) ?>"
-                    >
-
-                    <h3 class="form-section-title mb-3">
-                        Informações pessoais
-                    </h3>
-
-                    <div class="row g-3">
-
-                        <div class="col-md-8">
-                            <label for="nome_completo" class="form-label">
-                                Nome completo *
-                            </label>
-
-                            <input
-                                type="text"
-                                class="form-control"
-                                id="nome_completo"
-                                name="nome_completo"
-                                maxlength="150"
-                                placeholder="Nome do professor"
-                                value="<?= e($valores['nome_completo']) ?>"
-                                required
-                            >
-                        </div>
-
-                        <div class="col-md-4">
-                            <label for="cpf" class="form-label">
-                                CPF
-                            </label>
-
-                            <input
-                                type="text"
-                                class="form-control"
-                                id="cpf"
-                                name="cpf"
-                                maxlength="14"
-                                placeholder="000.000.000-00"
-                                value="<?= e($valores['cpf']) ?>"
-                            >
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="especialidade" class="form-label">
-                                Materia atribuida
-                            </label>
-
-                            <select
-                                class="form-select"
-                                id="especialidade"
-                                name="especialidade"
-                            >
-                                <option value="">
-                                    Selecione uma disciplina
-                                </option>
-
-                                <?php foreach ($disciplinas as $disciplina): ?>
-                                    <option
-                                        value="<?= e($disciplina) ?>"
-                                        <?= $valores['especialidade'] === $disciplina
-                                            ? 'selected'
-                                            : '' ?>
-                                    >
-                                        <?= e($disciplina) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-
-                            <?php if (empty($disciplinas)): ?>
-                                <div class="form-text text-warning">
-                                    Nenhuma disciplina ativa cadastrada.
-                                    Cadastre uma disciplina antes de selecionar
-                                    uma especialidade.
-                                </div>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="status" class="form-label">
-                                Status *
-                            </label>
-
-                            <select
-                                class="form-select"
-                                id="status"
-                                name="status"
-                                required
-                            >
-                                <option
-                                    value="ativo"
-                                    <?= $valores['status'] === 'ativo'
-                                        ? 'selected'
-                                        : '' ?>
-                                >
-                                    Ativo
-                                </option>
-
-                                <option
-                                    value="inativo"
-                                    <?= $valores['status'] === 'inativo'
-                                        ? 'selected'
-                                        : '' ?>
-                                >
-                                    Inativo
-                                </option>
-                            </select>
-                        </div>
-
-                    </div>
-
-                    <hr class="my-4">
-
-                    <h3 class="form-section-title mb-3">
-                        Informações de contato
-                    </h3>
-
-                    <div class="row g-3">
-
-                        <div class="col-md-6">
-                            <label for="email" class="form-label">
-                                E-mail
-                            </label>
-
-                            <input
-                                type="email"
-                                class="form-control"
-                                id="email"
-                                name="email"
-                                maxlength="150"
-                                value="<?= e($valores['email']) ?>"
-                                placeholder="professor@escola.com"
-                            >
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="telefone" class="form-label">
-                                Telefone
-                            </label>
-
-                            <input
-                                type="text"
-                                class="form-control"
-                                id="telefone"
-                                name="telefone"
-                                maxlength="25"
-                                value="<?= e($valores['telefone']) ?>"
-                                placeholder="(00) 00000-0000"
-                            >
-                        </div>
-
-                    </div>
-
-                    <p class="text-muted small mt-3 mb-0">
-                        * Campos obrigatórios. CPF, especialidade, e-mail e
-                        telefone são opcionais.
-                    </p>
-
-                    <div class="form-actions d-flex justify-content-end gap-2 mt-4">
-
-                        <a
-                            href="<?= BASE_URL ?>/professores/index.php"
-                            class="btn btn-outline-secondary"
-                        >
-                            Cancelar
-                        </a>
-
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-person-plus"></i>
-                            Cadastrar professor
-                        </button>
-
-                    </div>
-
-                </form>
-
-            </div>
+    <div class="dashboard-panel">
+        <div class="dashboard-panel-header">
+            <h2 class="h5 mb-0">Formulário de Cadastro</h2>
         </div>
 
-    </main>
+        <div class="p-4">
+            <form method="POST" action="<?= BASE_URL ?>/professores/cadastrar.php">
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+
+                <div class="form-section-title mb-3">Informações Pessoais e Profissionais</div>
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <label for="nome_completo" class="form-label">Nome Completo *</label>
+                        <input type="text" class="form-control" id="nome_completo" name="nome_completo" 
+                               value="<?= e($valores['nome_completo']) ?>" required maxlength="150">
+                    </div>
+
+                    <div class="col-md-3">
+                        <label for="cpf" class="form-label">CPF</label>
+                        <input type="text" class="form-control" id="cpf" name="cpf" 
+                               value="<?= e($valores['cpf']) ?>" placeholder="000.000.000-00" maxlength="14">
+                    </div>
+
+                    <div class="col-md-3">
+                        <label for="status" class="form-label">Situação Inicial *</label>
+                        <select class="form-select" id="status" name="status" required>
+                            <option value="ativo" <?= $valores['status'] === 'ativo' ? 'selected' : '' ?>>Ativo</option>
+                            <option value="inativo" <?= $valores['status'] === 'inativo' ? 'selected' : '' ?>>Inativo</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label for="telefone" class="form-label">Telefone</label>
+                        <input type="text" class="form-control" id="telefone" name="telefone" 
+                               value="<?= e($valores['telefone']) ?>" placeholder="(00) 00000-0000" maxlength="25">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label for="email" class="form-label">E-mail</label>
+                        <input type="email" class="form-control" id="email" name="email" 
+                               value="<?= e($valores['email']) ?>" placeholder="professor@email.com" maxlength="150">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label for="especialidade" class="form-label">Especialidade (Texto)</label>
+                        <input type="text" class="form-control" id="especialidade" name="especialidade" 
+                               value="<?= e($valores['especialidade']) ?>" placeholder="Ex: Matemática" maxlength="120">
+                    </div>
+                </div>
+
+                <div class="form-section-title mb-3 text-primary">Atribuição Automática de Aula (Opcional)</div>
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <label for="disciplina_id" class="form-label">Disciplina</label>
+                        <select class="form-select" id="disciplina_id" name="disciplina_id">
+                            <option value="">Nenhuma disciplina por enquanto</option>
+                            <?php foreach ($disciplinasAtivas as $d): ?>
+                                <option value="<?= (int)$d['id'] ?>" <?= $valores['disciplina_id'] == $d['id'] ? 'selected' : '' ?>>
+                                    <?= e($d['nome']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="turma_id" class="form-label">Turma</label>
+                        <select class="form-select" id="turma_id" name="turma_id">
+                            <option value="">Nenhuma turma por enquanto</option>
+                            <?php foreach ($turmasAtivas as $t): ?>
+                                <option value="<?= (int)$t['id'] ?>" <?= $valores['turma_id'] == $t['id'] ? 'selected' : '' ?>>
+                                    <?= e($t['nome']) ?> (<?= e($t['ano_letivo']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    
+                    </div>
+                </div>
+
+                <div class="form-actions d-flex justify-content-end gap-2 mt-4">
+                    <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">Cancelar</a>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-save me-1"></i> Salvar Professor e Atribuição
+                    </button>
+                </div>
+
+            </form>
+        </div>
+    </div>
+
 </div>
 
 <?php require_once __DIR__ . '/../../views/layouts/footer.php'; ?>
-```
