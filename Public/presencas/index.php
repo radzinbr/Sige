@@ -62,6 +62,7 @@ try {
         } else {
             // Obter o resumo de presenças por aluno
             // Traz alunos ativos OU alunos inativos que possuem algum registro de presença nessa disciplina
+            // Obter o resumo de presenças por aluno
             $sqlResumo = "
                 SELECT 
                     a.nome_completo, 
@@ -75,7 +76,7 @@ try {
                 FROM matriculas m
                 INNER JOIN alunos a ON a.id = m.aluno_id
                 LEFT JOIN chamadas c ON c.disciplina_turma_id = :dt_id_chamada
-                LEFT JOIN presencas p ON p.chamada_id = c.id AND p.matricula_id = m.id
+                LEFT JOIN presencas p ON p.chamada_id = c.id AND p.aluno_id = a.id
                 WHERE m.turma_id = :turma_id
                   AND m.ano_letivo = :ano_letivo
                   AND (m.status = 'ativa' OR p.id IS NOT NULL)

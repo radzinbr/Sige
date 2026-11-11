@@ -57,9 +57,8 @@ try {
     $disciplinas = $stmt->fetchAll();
 
 } catch (Throwable $e) {
-    $erro = 'Não foi possível carregar as disciplinas.';
+    $erro = 'Erro do banco: ' . $e->getMessage();
 }
-
 require_once __DIR__ . '/../../views/layouts/header.php';
 require_once __DIR__ . '/../../views/layouts/sidebar.php';
 ?>

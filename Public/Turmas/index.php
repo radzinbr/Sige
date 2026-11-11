@@ -115,7 +115,7 @@ try {
     $turmas = $stmt->fetchAll();
 
 } catch (Throwable $e) {
-    $erro = 'Não foi possível carregar as turmas. Verifique a conexão com o banco de dados.';
+    $erro = 'Erro do banco: ' . $e->getMessage();
 }
 
 include __DIR__ . '/../../views/layouts/header.php';

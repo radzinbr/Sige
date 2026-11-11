@@ -4,6 +4,7 @@ session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/auth.php';
 
 $currentPage = "relatorios";
 
@@ -39,7 +40,7 @@ try {
     // 2. Se uma turma foi selecionada, carrega os alunos dela
     if ($turmaId) {
         $stmtAlunos = $pdo->prepare("
-            SELECT m.id AS matricula_id, a.nome_completo, a.matricula, m.status
+            SELECT m.id AS matricula_id, a.id AS aluno_id, a.nome_completo, a.matricula, m.status
             FROM matriculas m
             INNER JOIN alunos a ON a.id = m.aluno_id
             WHERE m.turma_id = :turma_id
@@ -52,9 +53,10 @@ try {
     // 3. Se um aluno (matrícula) foi selecionado, gera o boletim
     if ($turmaId && $matriculaId) {
         
-        // Dados do cabeçalho do aluno
+        // Dados do cabeçalho do aluno (trazendo também o aluno_id)
         $stmtInfo = $pdo->prepare("
             SELECT 
+                a.id AS aluno_id,
                 a.nome_completo, a.matricula AS codigo_aluno,
                 t.nome AS turma_nome, t.ano_letivo, t.turno,
                 m.status AS situacao_matricula
@@ -69,31 +71,33 @@ try {
         if (!$infoAluno) {
             $erros[] = "A matrícula selecionada não foi encontrada nesta turma.";
         } else {
-            // Gerar as linhas do boletim agrupando por disciplina
-           $sqlBoletim = "
+            $alunoId = $infoAluno['aluno_id'];
+
+            // Gerar as linhas do boletim agrupando por disciplina utilizando aluno_id
+            $sqlBoletim = "
                 SELECT 
                     d.nome AS disciplina_nome,
                     
-                    -- Frequência
+                    -- Frequência (usando aluno_id)
                     (SELECT COUNT(*) FROM chamadas c WHERE c.disciplina_turma_id = dt.id) AS total_aulas,
                     (
                         SELECT COUNT(*) FROM presencas p 
                         INNER JOIN chamadas c ON c.id = p.chamada_id
                         WHERE c.disciplina_turma_id = dt.id 
-                          AND p.matricula_id = :mat_id_1 
+                          AND p.aluno_id = :aluno_id_1 
                           AND p.status = 'falta'
                     ) AS total_faltas,
                     
-                    -- Notas
+                    -- Notas (usando aluno_id)
                     (
                         SELECT SUM(av.valor_maximo) FROM avaliacoes av 
                         WHERE av.disciplina_turma_id = dt.id
                     ) AS pontos_distribuidos,
                     (
-                        SELECT SUM(n.nota) FROM notas n
+                        SELECT SUM(n.valor) FROM notas n
                         INNER JOIN avaliacoes av ON av.id = n.avaliacao_id
                         WHERE av.disciplina_turma_id = dt.id 
-                          AND n.matricula_id = :mat_id_2
+                          AND n.aluno_id = :aluno_id_2
                     ) AS nota_obtida
                     
                 FROM disciplinas_turmas dt
@@ -104,8 +108,8 @@ try {
             
             $stmtBoletim = $pdo->prepare($sqlBoletim);
             $stmtBoletim->execute([
-                'mat_id_1' => $matriculaId,
-                'mat_id_2' => $matriculaId,
+                'aluno_id_1' => $alunoId,
+                'aluno_id_2' => $alunoId,
                 'turma_id' => $turmaId
             ]);
             $boletim = $stmtBoletim->fetchAll();
@@ -243,9 +247,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                         <?php else: ?>
                             <?php foreach ($boletim as $linha): ?>
                                 <?php 
-                                    // Regras de negócio simuladas para o boletim
-                                    
-                                    // Frequência
                                     $aulas = (int)$linha['total_aulas'];
                                     $faltas = (int)$linha['total_faltas'];
                                     $frequencia = 100;
@@ -254,7 +255,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                         $frequencia = (($aulas - $faltas) / $aulas) * 100;
                                     }
 
-                                    // Notas
                                     $pontos = (float)$linha['pontos_distribuidos'];
                                     $nota = (float)$linha['nota_obtida'];
                                     $aproveitamento = 0;
@@ -263,11 +263,9 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                         $aproveitamento = ($nota / $pontos) * 100;
                                     }
 
-                                    // Definindo cores baseadas na média padrão (60% aprova)
                                     $corFreq = $frequencia >= 75 ? 'success' : 'danger';
                                     $corNota = ($pontos == 0) ? 'secondary' : ($aproveitamento >= 60 ? 'primary' : 'danger');
 
-                                    // Texto de Situação
                                     $situacaoTexto = "Em curso";
                                     $situacaoCor = "secondary";
 
@@ -286,23 +284,17 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                 ?>
                                 <tr>
                                     <td class="text-start fw-semibold py-3"><?= e($linha['disciplina_nome']) ?></td>
-                                    
                                     <td><?= $aulas ?></td>
-                                    
                                     <td class="fw-bold <?= $faltas > 0 ? 'text-danger' : '' ?>"><?= $faltas ?></td>
-                                    
                                     <td class="text-<?= $corFreq ?> fw-bold">
                                         <?= $aulas > 0 ? number_format($frequencia, 1, ',', '.') . '%' : '-' ?>
                                     </td>
-                                    
                                     <td class="text-secondary">
-                                        <?= $pontos > 0 ? number_format($pontos, 1, ',', '') : '-' ?>
+                                        $<?= $pontos > 0 ? number_format($pontos, 1, ',', '') : '-' ?>
                                     </td>
-                                    
                                     <td class="fs-5 fw-bold text-<?= $corNota ?>">
                                         <?= $pontos > 0 ? number_format($nota, 1, ',', '') : '-' ?>
                                     </td>
-                                    
                                     <td>
                                         <span class="badge bg-<?= $situacaoCor ?> px-2 py-1">
                                             <?= $situacaoTexto ?>
@@ -326,7 +318,6 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
         </div>
         
         <style>
-            /* Esconde menus e formata a página na hora de imprimir */
             @media print {
                 .sidebar, .navbar, .page-header { display: none !important; }
                 .content { margin-left: 0 !important; padding: 0 !important; }

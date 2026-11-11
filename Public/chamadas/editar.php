@@ -53,19 +53,18 @@ try {
         exit;
     }
 
-    // 2. Carregar alunos
-    // Trazemos matrículas ATIVAS ou que JÁ TENHAM PRESENÇA nesta chamada.
-    // Isso garante que alunos transferidos/cancelados não sumam do histórico de chamadas passadas.
+    // 2. Carregar alunos (incluindo o aluno_id explicitamente para a tabela presencas)
     $stmtAlunos = $pdo->prepare("
         SELECT 
             m.id AS matricula_id, 
+            a.id AS aluno_id,
             a.nome_completo, 
             a.matricula,
             m.status AS matricula_status,
             p.status AS presenca_status
         FROM matriculas m
         INNER JOIN alunos a ON a.id = m.aluno_id
-        LEFT JOIN presencas p ON p.matricula_id = m.id AND p.chamada_id = :chamada_id
+        LEFT JOIN presencas p ON p.aluno_id = a.id AND p.chamada_id = :chamada_id
         WHERE m.turma_id = :turma_id
           AND m.ano_letivo = :ano_letivo
           AND (m.status = 'ativa' OR p.id IS NOT NULL)
@@ -81,7 +80,6 @@ try {
 
     // Preencher as presenças marcadas atuais para a view
     foreach ($alunos as $aluno) {
-        // Se já tiver no banco, usa. Se for matrícula ativa nova que entrou depois da chamada, padrão 'presente'
         $presencasMarcadas[$aluno['matricula_id']] = $aluno['presenca_status'] ?? 'presente';
     }
 
@@ -129,16 +127,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'id' => $id
             ]);
 
-            // Atualiza (ou insere) cada presença
-            $stmtCheck = $pdo->prepare("SELECT id FROM presencas WHERE chamada_id = :chamada_id AND matricula_id = :mat_id");
-            $stmtInsert = $pdo->prepare("INSERT INTO presencas (chamada_id, matricula_id, status) VALUES (:chamada_id, :mat_id, :status)");
+            // Atualiza (ou insere) cada presença utilizando aluno_id
+            $stmtCheck = $pdo->prepare("SELECT id FROM presencas WHERE chamada_id = :chamada_id AND aluno_id = :aluno_id");
+            $stmtInsert = $pdo->prepare("INSERT INTO presencas (chamada_id, aluno_id, status) VALUES (:chamada_id, :aluno_id, :status)");
             $stmtUpdatePresenca = $pdo->prepare("UPDATE presencas SET status = :status WHERE id = :id");
 
             foreach ($alunos as $aluno) {
                 $matId = $aluno['matricula_id'];
+                $alunoId = $aluno['aluno_id'];
                 $novoStatus = $presencasPost[$matId];
 
-                $stmtCheck->execute(['chamada_id' => $id, 'mat_id' => $matId]);
+                $stmtCheck->execute(['chamada_id' => $id, 'aluno_id' => $alunoId]);
                 $presencaExistente = $stmtCheck->fetch();
 
                 if ($presencaExistente) {
@@ -149,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $stmtInsert->execute([
                         'chamada_id' => $id,
-                        'mat_id' => $matId,
+                        'aluno_id' => $alunoId,
                         'status' => $novoStatus
                     ]);
                 }
@@ -165,10 +164,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            $erros[] = 'Ocorreu um erro ao salvar as alterações da chamada.';
+            $erros[] = 'Ocorreu um erro ao salvar as alterações da chamada: ' . $e->getMessage();
         }
     } else {
-        // Se houve erro de validação, manter os dados que o usuário preencheu no formulário
         $chamada['conteudo'] = $conteudo;
         $chamada['observacoes'] = $observacoes;
         $presencasMarcadas = $presencasPost;

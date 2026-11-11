@@ -4,6 +4,7 @@ session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/auth.php';
 
 $currentPage = "avaliacoes";
 
@@ -32,7 +33,7 @@ try {
     $database = new Database();
     $pdo = $database->connect();
 
-    // Buscar dados da avaliação e da turma relacionada
+    // 1. Buscar dados da avaliação, turma e disciplina
     $stmtAv = $pdo->prepare("
         SELECT 
             a.*, 
@@ -54,20 +55,20 @@ try {
 
     $valorMaximo = (float) $avaliacao['valor_maximo'];
 
-    // Buscar alunos e notas já cadastradas
-    // Traz ativos OU quem já tiver nota cadastrada (preservar histórico)
+    // 2. Buscar alunos e notas já cadastradas usando aluno_id e n.valor
     $stmtAlunos = $pdo->prepare("
         SELECT 
             m.id AS matricula_id, 
+            al.id AS aluno_id,
             al.nome_completo, 
             al.matricula,
             m.status AS matricula_status,
             n.id AS nota_id,
-            n.nota,
+            n.valor AS nota,
             n.observacao
         FROM matriculas m
         INNER JOIN alunos al ON al.id = m.aluno_id
-        LEFT JOIN notas n ON n.matricula_id = m.id AND n.avaliacao_id = :av_id
+        LEFT JOIN notas n ON n.aluno_id = al.id AND n.avaliacao_id = :av_id
         WHERE m.turma_id = :turma_id 
           AND m.ano_letivo = :ano_letivo
           AND (m.status = 'ativa' OR n.id IS NOT NULL)
@@ -82,7 +83,7 @@ try {
     $alunos = $stmtAlunos->fetchAll();
 
 } catch (Throwable $e) {
-    $erros[] = 'Não foi possível carregar as informações para o lançamento de notas.';
+    $erros[] = 'Não foi possível carregar as informações para o lançamento de notas: ' . $e->getMessage();
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -98,12 +99,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $notasValidadas = [];
     if (empty($erros)) {
         foreach ($alunos as $aluno) {
-            $mat_id = $aluno['matricula_id'];
-            $valorNotaInput = trim((string)($notasEnviadas[$mat_id] ?? ''));
-            $obsInput = trim((string)($obsEnviadas[$mat_id] ?? ''));
+            $alunoId = $aluno['aluno_id'];
+            $valorNotaInput = trim((string)($notasEnviadas[$alunoId] ?? ''));
+            $obsInput = trim((string)($obsEnviadas[$alunoId] ?? ''));
 
             if ($valorNotaInput !== '') {
-                // Aceita vírgula
                 $valorNotaStr = str_replace(',', '.', $valorNotaInput);
                 if (!is_numeric($valorNotaStr)) {
                     $erros[] = "A nota do aluno {$aluno['nome_completo']} deve ser um número válido.";
@@ -117,13 +117,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 }
                 
-                $notasValidadas[$mat_id] = [
+                $notasValidadas[$alunoId] = [
                     'nota' => $valorNota,
                     'obs' => $obsInput !== '' ? $obsInput : null
                 ];
             } else {
-                // Se a string estiver vazia, significa "remover a nota" (se existir) ou ignorar
-                $notasValidadas[$mat_id] = null;
+                $notasValidadas[$alunoId] = null;
             }
         }
     }
@@ -132,20 +131,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction();
 
-            $stmtCheck = $pdo->prepare("SELECT id FROM notas WHERE avaliacao_id = :av_id AND matricula_id = :mat_id");
-            $stmtInsert = $pdo->prepare("INSERT INTO notas (avaliacao_id, matricula_id, nota, observacao) VALUES (:av_id, :mat_id, :nota, :obs)");
-            $stmtUpdate = $pdo->prepare("UPDATE notas SET nota = :nota, observacao = :obs, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id");
+            $stmtCheck = $pdo->prepare("SELECT id FROM notas WHERE avaliacao_id = :av_id AND aluno_id = :aluno_id");
+            $stmtInsert = $pdo->prepare("INSERT INTO notas (avaliacao_id, aluno_id, valor, observacao) VALUES (:av_id, :aluno_id, :nota, :obs)");
+            $stmtUpdate = $pdo->prepare("UPDATE notas SET valor = :nota, observacao = :obs, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id");
             $stmtDelete = $pdo->prepare("DELETE FROM notas WHERE id = :id");
 
             foreach ($alunos as $aluno) {
-                $mat_id = $aluno['matricula_id'];
-                $notaValidada = $notasValidadas[$mat_id];
+                $alunoId = $aluno['aluno_id'];
+                $notaValidada = $notasValidadas[$alunoId] ?? null;
 
-                $stmtCheck->execute(['av_id' => $av_id, 'mat_id' => $mat_id]);
+                $stmtCheck->execute(['av_id' => $av_id, 'aluno_id' => $alunoId]);
                 $notaExistente = $stmtCheck->fetch();
 
                 if ($notaValidada !== null) {
-                    // Tem nota para salvar
                     if ($notaExistente) {
                         $stmtUpdate->execute([
                             'nota' => $notaValidada['nota'],
@@ -155,13 +153,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $stmtInsert->execute([
                             'av_id' => $av_id,
-                            'mat_id' => $mat_id,
+                            'aluno_id' => $alunoId,
                             'nota' => $notaValidada['nota'],
                             'obs' => $notaValidada['obs']
                         ]);
                     }
                 } else {
-                    // Professor deixou o campo em branco. Se existia nota, apaga.
                     if ($notaExistente) {
                         $stmtDelete->execute(['id' => $notaExistente['id']]);
                     }
@@ -178,7 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            $erros[] = 'Ocorreu um erro no banco de dados ao salvar as notas.';
+            $erros[] = 'Ocorreu um erro no banco de dados ao salvar as notas: ' . $e->getMessage();
         }
     }
 }
@@ -264,10 +261,9 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                             <?php else: ?>
                                 <?php foreach ($alunos as $aluno): ?>
                                     <?php 
-                                        $matId = $aluno['matricula_id'];
+                                        $alunoId = $aluno['aluno_id'];
                                         $alunoInativo = $aluno['matricula_status'] !== 'ativa';
                                         
-                                        // Valor da nota formatado para exibir (remove zeros a direita se decimal for zero)
                                         $notaExibicao = '';
                                         if ($aluno['nota'] !== null) {
                                             $notaExibicao = rtrim(rtrim((string)$aluno['nota'], '0'), '.');
@@ -286,7 +282,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                         <td>
                                             <div class="input-group input-group-sm">
                                                 <input type="text" class="form-control text-center fw-bold" 
-                                                       name="notas[<?= $matId ?>]" 
+                                                       name="notas[<?= $alunoId ?>]" 
                                                        value="<?= e($notaExibicao) ?>" 
                                                        placeholder="0,0"
                                                        aria-label="Nota do Aluno">
@@ -297,7 +293,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                         </td>
                                         <td>
                                             <input type="text" class="form-control form-control-sm" 
-                                                   name="obs[<?= $matId ?>]" 
+                                                   name="obs[<?= $alunoId ?>]" 
                                                    value="<?= e($aluno['observacao'] ?? '') ?>" 
                                                    placeholder="Ex: Não entregou anexos" maxlength="255">
                                         </td>

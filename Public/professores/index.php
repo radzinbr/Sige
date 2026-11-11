@@ -45,12 +45,15 @@ try {
     if ($busca !== '') {
         $sql .= "
             AND (
-                p.nome_completo LIKE :busca
-                OR p.cpf LIKE :busca
-                OR p.email LIKE :busca
+                p.nome_completo LIKE :busca_nome
+                OR p.cpf LIKE :busca_cpf
+                OR p.email LIKE :busca_email
             )
         ";
-        $parametros['busca'] = '%' . $busca . '%';
+        $termoBusca = '%' . $busca . '%';
+        $parametros['busca_nome'] = $termoBusca;
+        $parametros['busca_cpf'] = $termoBusca;
+        $parametros['busca_email'] = $termoBusca;
     }
 
     if ($status !== '') {

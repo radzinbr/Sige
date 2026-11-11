@@ -134,9 +134,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-        } catch (Throwable $e) {
-            $erros[] = 'Ocorreu um erro ao salvar a avaliação no banco de dados.';
-        }
+       } catch (PDOException $e) {
+    if ($pdo->inTransaction()) { $pdo->rollBack(); }
+    
+    // ADICIONE ESTA LINHA TEMPORARIAMENTE:
+    $erros[] = 'ERRO TÉCNICO: ' . $e->getMessage();
+}
     }
 }
 

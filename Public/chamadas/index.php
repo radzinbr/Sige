@@ -24,12 +24,13 @@ try {
     $database = new Database();
     $pdo = $database->connect();
 
-    // A consulta precisa unir chamadas, a associação (disciplinas_turmas), a turma e a disciplina
+    // Consulta unida com todos os campos necessários para a listagem e filtros
     $sql = "
         SELECT 
             c.id,
             c.data_aula,
             c.conteudo,
+            dt.id AS dt_id,
             t.nome AS turma_nome,
             t.ano_letivo,
             d.nome AS disciplina_nome
@@ -81,7 +82,7 @@ try {
     }
 
 } catch (Throwable $e) {
-    $erros[] = 'Não foi possível carregar a lista de chamadas.';
+    $erros[] = 'Não foi possível carregar a lista de chamadas. ERRO DO BANCO: ' . $e->getMessage();
 }
 
 require_once __DIR__ . '/../../views/layouts/header.php';
