@@ -1,10 +1,11 @@
-
 <?php
 
+session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/auth.php';
+
 $currentPage = 'alunos';
 
 $alunos = [];
@@ -22,10 +23,6 @@ if (!in_array($status, ['ativo', 'inativo'], true)) {
 if (!$turmaId || $turmaId <= 0) {
     $turmaId = null;
 }
-
-// Exemplo da estrutura completa da lógica de carregamento no topo do public/alunos/index.php
-
-
 
 try {
     $database = new Database();
@@ -289,10 +286,10 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                             <tr>
                                 <td colspan="6">
-                                    <div class="empty-state">
-                                        <i class="bi bi-people"></i>
+                                    <div class="empty-state text-center py-5">
+                                        <i class="bi bi-people fs-1 text-secondary"></i>
 
-                                        <h6>Nenhum aluno encontrado</h6>
+                                        <h6 class="mt-3">Nenhum aluno encontrado</h6>
 
                                         <p class="text-muted mb-3">
                                             Não existem alunos para os filtros selecionados.
@@ -314,18 +311,18 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             <?php foreach ($alunos as $aluno): ?>
                                 <tr>
                                     <td>
-                                        <?= e($aluno['matricula']) ?>
+                                        <span class="font-monospace text-secondary"><?= e($aluno['matricula']) ?></span>
                                     </td>
 
                                     <td>
-                                        <?= e($aluno['nome_completo']) ?>
+                                        <div class="fw-semibold text-primary"><?= e($aluno['nome_completo']) ?></div>
                                     </td>
 
                                     <td>
                                         <?php if ($aluno['turma_nome']): ?>
-                                            <?= e($aluno['turma_nome']) ?> (<?= e($aluno['ano_letivo']) ?>)
+                                            <?= e($aluno['turma_nome']) ?> <small class="text-muted">(<?= e($aluno['ano_letivo']) ?>)</small>
                                         <?php else: ?>
-                                            Sem turma
+                                            <span class="text-muted fst-italic">Sem turma</span>
                                         <?php endif; ?>
                                     </td>
 

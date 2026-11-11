@@ -27,9 +27,10 @@ $conteudo = '';
 $observacoes = '';
 $presencasMarcadas = [];
 
-$listaDisciplinasTurmas = [];
+$turmasAgrupadas = [];
 $alunos = [];
 $turmaInfo = null;
+$turmaSelecionadaAtual = null;
 
 try {
     $database = new Database();
@@ -39,6 +40,7 @@ try {
     $stmtDt = $pdo->query("
         SELECT 
             dt.id, 
+            t.id AS turma_id,
             t.nome AS turma_nome, 
             t.ano_letivo,   
             d.nome AS disciplina_nome, 
@@ -49,9 +51,31 @@ try {
         LEFT JOIN professores p ON p.id = dt.professor_id
         WHERE t.status = 'ativa' AND t.excluido_em IS NULL
           AND d.status = 'ativa'
+          AND dt.professor_id IS NOT NULL
         ORDER BY t.ano_letivo DESC, t.nome ASC, d.nome ASC
     ");
     $listaDisciplinasTurmas = $stmtDt->fetchAll();
+
+    // Agrupar as disciplinas por turma para os Selects Separados
+    foreach ($listaDisciplinasTurmas as $dt) {
+        $tid = $dt['turma_id'];
+        
+        if (!isset($turmasAgrupadas[$tid])) {
+            $turmasAgrupadas[$tid] = [
+                'nome' => $dt['turma_nome'] . ' (' . $dt['ano_letivo'] . ')',
+                'disciplinas' => []
+            ];
+        }
+        
+        $turmasAgrupadas[$tid]['disciplinas'][] = [
+            'dt_id' => $dt['id'],
+            'nome' => $dt['disciplina_nome'] . ($dt['professor_nome'] ? ' — Prof. ' . $dt['professor_nome'] : '')
+        ];
+
+        if ($dtId == $dt['id']) {
+            $turmaSelecionadaAtual = $tid;
+        }
+    }
 
     // Se estivermos na Etapa 2 (GET com parâmetros ou falha no POST)
     if ($dtId && $dataAula) {
@@ -142,7 +166,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $etapa === 2) {
         $erros[] = 'O preenchimento do conteúdo da aula é obrigatório.';
     }
 
-    // Validar se enviou status válido para todos os alunos listados
     $statusPermitidos = ['presente', 'falta', 'justificada', 'atraso'];
     foreach ($alunos as $aluno) {
         $matId = $aluno['matricula_id'];
@@ -221,8 +244,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
         </div>
 
         <a href="<?= BASE_URL ?>/chamadas/index.php" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left me-1"></i>
-            Voltar
+            <i class="bi bi-arrow-left me-1"></i> Voltar
         </a>
     </div>
 
@@ -238,7 +260,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <?php endif; ?>
 
     <?php if ($etapa === 1): ?>
-        <!-- ETAPA 1: SELECIONAR TURMA E DATA -->
+        <!-- ETAPA 1: SELECIONAR TURMA E DATA COM CAMPOS SEPARADOS -->
         <div class="row">
             <div class="col-lg-8">
                 <div class="dashboard-panel">
@@ -249,21 +271,28 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                     <div class="p-4">
                         <form method="GET" action="<?= BASE_URL ?>/chamadas/cadastrar.php">
                             
-                            <div class="mb-3">
-                                <label for="dt_id" class="form-label">Disciplina e Turma *</label>
-                                <select class="form-select" id="dt_id" name="dt_id" required>
-                                    <option value="">Selecione a disciplina/turma</option>
-                                    <?php foreach ($listaDisciplinasTurmas as $dt): ?>
-                                        <option value="<?= (int) $dt['id'] ?>" <?= $dtId == $dt['id'] ? 'selected' : '' ?>>
-                                            <?= e($dt['turma_nome']) ?> (<?= e($dt['ano_letivo']) ?>) 
-                                            — <?= e($dt['disciplina_nome']) ?>
-                                            <?= $dt['professor_nome'] ? ' — Prof. ' . e($dt['professor_nome']) : '' ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <?php if (empty($listaDisciplinasTurmas)): ?>
-                                    <div class="form-text text-danger">Não há associações ativas de turmas e disciplinas cadastradas.</div>
-                                <?php endif; ?>
+                            <div class="row g-3 mb-4">
+                                <div class="col-md-6">
+                                    <label for="select_turma" class="form-label">Turma *</label>
+                                    <select class="form-select" id="select_turma" required>
+                                        <option value="">Selecione a turma...</option>
+                                        <?php foreach ($turmasAgrupadas as $tid => $dados): ?>
+                                            <option value="<?= $tid ?>" <?= $turmaSelecionadaAtual == $tid ? 'selected' : '' ?>>
+                                                <?= e($dados['nome']) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <?php if (empty($turmasAgrupadas)): ?>
+                                        <div class="form-text text-danger">Não há turmas com disciplinas atribuídas.</div>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label for="dt_id" class="form-label">Disciplina *</label>
+                                    <select class="form-select" id="dt_id" name="dt_id" required <?= !$dtId ? 'disabled' : '' ?>>
+                                        <option value="">Primeiro selecione a turma...</option>
+                                    </select>
+                                </div>
                             </div>
 
                             <div class="mb-4">
@@ -274,7 +303,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                             </div>
 
                             <div class="form-actions d-flex justify-content-end">
-                                <button type="submit" class="btn btn-primary" <?= empty($listaDisciplinasTurmas) ? 'disabled' : '' ?>>
+                                <button type="submit" class="btn btn-primary" <?= empty($turmasAgrupadas) ? 'disabled' : '' ?>>
                                     Continuar para chamada
                                     <i class="bi bi-arrow-right ms-1"></i>
                                 </button>
@@ -284,6 +313,49 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                 </div>
             </div>
         </div>
+
+        <!-- Script para tornar os campos dependentes (Turma -> Disciplina) -->
+        <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Trazemos as turmas e disciplinas do PHP para o JavaScript
+            const turmas = <?= json_encode($turmasAgrupadas, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+            const selectTurma = document.getElementById('select_turma');
+            const selectDt = document.getElementById('dt_id');
+            const currentDtId = '<?= $dtId ?>';
+
+            // Função que atualiza as opções de disciplina dependendo da turma selecionada
+            function updateDisciplinas(turmaId, selectedDtId = null) {
+                selectDt.innerHTML = '<option value="">Selecione a disciplina...</option>';
+                
+                if (!turmaId || !turmas[turmaId]) {
+                    selectDt.disabled = true;
+                    selectDt.innerHTML = '<option value="">Primeiro selecione a turma...</option>';
+                    return;
+                }
+
+                selectDt.disabled = false;
+                turmas[turmaId].disciplinas.forEach(function(disc) {
+                    const option = document.createElement('option');
+                    option.value = disc.dt_id;
+                    option.textContent = disc.nome;
+                    if (disc.dt_id == selectedDtId) {
+                        option.selected = true;
+                    }
+                    selectDt.appendChild(option);
+                });
+            }
+
+            // Monitora a troca de Turma
+            selectTurma.addEventListener('change', function() {
+                updateDisciplinas(this.value);
+            });
+
+            // Se o PHP já enviou uma turma pré-selecionada (ex: se o usuário recarregou a página), disparamos a função
+            if (selectTurma.value) {
+                updateDisciplinas(selectTurma.value, currentDtId);
+            }
+        });
+        </script>
     <?php endif; ?>
 
     <?php if ($etapa === 2): ?>

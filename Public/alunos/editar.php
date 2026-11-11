@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -67,16 +66,12 @@ try {
         FROM alunos a
         LEFT JOIN matriculas m
             ON m.aluno_id = a.id
-            AND m.ano_letivo = :ano
+            AND m.status = 'ativa'
         WHERE a.id = :id
         LIMIT 1
     ");
 
-    $stmt->execute([
-        'ano' => (int) date('Y'),
-        'id' => $id
-    ]);
-
+    $stmt->execute(['id' => $id]);
     $registro = $stmt->fetch();
 
     if (!$registro) {
@@ -91,9 +86,7 @@ try {
         'data_nascimento' => $registro['data_nascimento'] ?? '',
         'cpf' => $registro['cpf'] ?? '',
         'rg' => $registro['rg'] ?? '',
-        'sexo' => $registro['sexo'] === 'Nao informado'
-            ? ''
-            : $registro['sexo'],
+        'sexo' => $registro['sexo'] === 'Nao informado' ? '' : $registro['sexo'],
         'email' => $registro['email'] ?? '',
         'telefone' => $registro['telefone'] ?? '',
         'cep' => $registro['cep'] ?? '',
@@ -102,25 +95,21 @@ try {
         'bairro' => $registro['bairro'] ?? '',
         'cidade' => $registro['cidade'] ?? '',
         'estado' => $registro['estado'] ?? '',
-        'turma' => $registro['turma_atual'] !== null
-            ? (string) $registro['turma_atual']
-            : '',
+        'turma' => $registro['turma_atual'] !== null ? (string) $registro['turma_atual'] : '',
         'status' => $registro['status']
     ];
 
     // Carrega as turmas ativas e mantém a turma atual disponível.
-   $stmtTurmas = $pdo->prepare("
-    SELECT id, nome
-    FROM turmas
-    WHERE (status = 'ativa' OR id = :turma_atual)
-      AND excluido_em IS NULL
-    ORDER BY nome ASC
-");
+    $stmtTurmas = $pdo->prepare("
+        SELECT id, nome
+        FROM turmas
+        WHERE (status = 'ativa' OR id = :turma_atual)
+          AND excluido_em IS NULL
+        ORDER BY nome ASC
+    ");
 
     $stmtTurmas->execute([
-        'turma_atual' => $aluno['turma'] !== ''
-            ? (int) $aluno['turma']
-            : 0
+        'turma_atual' => $aluno['turma'] !== '' ? (int) $aluno['turma'] : 0
     ]);
 
     $turmas = $stmtTurmas->fetchAll();
@@ -134,10 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
 
     $tokenEnviado = $_POST['csrf_token'] ?? '';
 
-    if (
-        !is_string($tokenEnviado) ||
-        !hash_equals($_SESSION['csrf_token'], $tokenEnviado)
-    ) {
+    if (!is_string($tokenEnviado) || !hash_equals($_SESSION['csrf_token'], $tokenEnviado)) {
         $erros[] = 'Sessão inválida. Atualize a página e tente novamente.';
     }
 
@@ -148,43 +134,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
         }
     }
 
-    // Validações.
+    // Validações Básicas
     if ($aluno['nome'] === '') {
         $erros[] = 'O nome completo é obrigatório.';
     } elseif (mb_strlen($aluno['nome']) > 150) {
         $erros[] = 'O nome deve ter no máximo 150 caracteres.';
     }
 
-    $data = null;
-
     if ($aluno['data_nascimento'] === '') {
         $erros[] = 'A data de nascimento é obrigatória.';
     } else {
-        $data = DateTime::createFromFormat(
-            '!Y-m-d',
-            $aluno['data_nascimento']
-        );
-
-        if (
-            !$data ||
-            $data->format('Y-m-d') !== $aluno['data_nascimento'] ||
-            $data > new DateTime('today')
-        ) {
+        $data = DateTime::createFromFormat('!Y-m-d', $aluno['data_nascimento']);
+        if (!$data || $data->format('Y-m-d') !== $aluno['data_nascimento'] || $data > new DateTime('today')) {
             $erros[] = 'Informe uma data de nascimento válida.';
         }
     }
 
-    if (
-        $aluno['sexo'] !== '' &&
-        !in_array($aluno['sexo'], ['M', 'F'], true)
-    ) {
+    if ($aluno['sexo'] !== '' && !in_array($aluno['sexo'], ['M', 'F'], true)) {
         $erros[] = 'Selecione uma opção válida para sexo.';
     }
 
-    if (
-        $aluno['email'] !== '' &&
-        !filter_var($aluno['email'], FILTER_VALIDATE_EMAIL)
-    ) {
+    if ($aluno['email'] !== '' && !filter_var($aluno['email'], FILTER_VALIDATE_EMAIL)) {
         $erros[] = 'Informe um e-mail válido.';
     }
 
@@ -206,53 +176,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
 
     foreach ($limites as $campo => $limite) {
         if (mb_strlen($aluno[$campo]) > $limite) {
-            $erros[] = ucfirst($campo)
-                . " deve ter no máximo {$limite} caracteres.";
+            $erros[] = ucfirst($campo) . " deve ter no máximo {$limite} caracteres.";
         }
     }
 
-    if (
-        $aluno['estado'] !== '' &&
-        !preg_match('/^[A-Z]{2}$/', $aluno['estado'])
-    ) {
+    if ($aluno['estado'] !== '' && !preg_match('/^[A-Z]{2}$/', $aluno['estado'])) {
         $erros[] = 'Selecione uma UF válida.';
     }
 
     $turmaId = null;
 
     if ($aluno['turma'] !== '') {
-        $turmaId = filter_var(
-            $aluno['turma'],
-            FILTER_VALIDATE_INT
-        );
+        $turmaId = filter_var($aluno['turma'], FILTER_VALIDATE_INT);
 
         if (!$turmaId || $turmaId <= 0) {
             $erros[] = 'Selecione uma turma válida.';
         } else {
-            $stmtTurma = $pdo->prepare("
-                SELECT id
-                FROM turmas
-                WHERE id = :id AND status = 'ativa'
-            ");
-
+            $stmtTurma = $pdo->prepare("SELECT id FROM turmas WHERE id = :id AND status = 'ativa'");
             $stmtTurma->execute(['id' => $turmaId]);
 
-            // Permite manter uma turma que já esteja vinculada.
+            // Permite manter uma turma que já esteja vinculada (mesmo que tenha ficado inativa depois).
             if (!$stmtTurma->fetch()) {
                 $stmtAtual = $pdo->prepare("
-                    SELECT id
-                    FROM matriculas
-                    WHERE aluno_id = :aluno_id
-                      AND turma_id = :turma_id
-                      AND ano_letivo = :ano
-                    LIMIT 1
+                    SELECT id FROM matriculas 
+                    WHERE aluno_id = :aluno_id AND turma_id = :turma_id AND status = 'ativa'
                 ");
-
-                $stmtAtual->execute([
-                    'aluno_id' => $id,
-                    'turma_id' => $turmaId,
-                    'ano' => (int) date('Y')
-                ]);
+                $stmtAtual->execute(['aluno_id' => $id, 'turma_id' => $turmaId]);
 
                 if (!$stmtAtual->fetch()) {
                     $erros[] = 'A turma selecionada não existe ou está inativa.';
@@ -265,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
         try {
             $pdo->beginTransaction();
 
-            // Atualiza os dados pessoais do aluno.
+            // 1. Atualiza os dados pessoais do aluno.
             $stmtUpdate = $pdo->prepare("
                 UPDATE alunos
                 SET
@@ -291,9 +240,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                 'data_nascimento' => $aluno['data_nascimento'],
                 'cpf' => $aluno['cpf'] !== '' ? $aluno['cpf'] : null,
                 'rg' => $aluno['rg'] !== '' ? $aluno['rg'] : null,
-                'sexo' => $aluno['sexo'] !== ''
-                    ? $aluno['sexo']
-                    : 'Nao informado',
+                'sexo' => $aluno['sexo'] !== '' ? $aluno['sexo'] : 'Nao informado',
                 'email' => $aluno['email'] !== '' ? $aluno['email'] : null,
                 'telefone' => $aluno['telefone'] !== '' ? $aluno['telefone'] : null,
                 'cep' => $aluno['cep'] !== '' ? $aluno['cep'] : null,
@@ -306,63 +253,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                 'id' => $id
             ]);
 
-            // Consulta a matrícula do aluno no ano atual.
+            // 2. Gerencia a Matrícula
             $anoAtual = (int) date('Y');
 
-            $stmtMatricula = $pdo->prepare("
-                SELECT id
-                FROM matriculas
-                WHERE aluno_id = :aluno_id
-                  AND ano_letivo = :ano
-                LIMIT 1
+            // Verifica se há uma matrícula ativa
+            $stmtVerificaMatricula = $pdo->prepare("
+                SELECT id, turma_id 
+                FROM matriculas 
+                WHERE aluno_id = :aluno_id AND status = 'ativa'
                 FOR UPDATE
             ");
-
-            $stmtMatricula->execute([
-                'aluno_id' => $id,
-                'ano' => $anoAtual
-            ]);
-
-            $matriculaExistente = $stmtMatricula->fetch();
+            $stmtVerificaMatricula->execute(['aluno_id' => $id]);
+            $matriculaExistente = $stmtVerificaMatricula->fetch();
 
             if ($turmaId !== null) {
-                $statusMatricula = $aluno['status'] === 'ativo'
-                    ? 'ativa'
-                    : 'trancada';
+                // Usuário selecionou uma turma
+                $statusMatricula = $aluno['status'] === 'ativo' ? 'ativa' : 'trancada';
 
                 if ($matriculaExistente) {
-                    // Atualiza a matrícula existente.
+                    // Já existia matrícula. Vamos atualizar a turma e o status.
                     $stmtUpdateMatricula = $pdo->prepare("
                         UPDATE matriculas
-                        SET
-                            turma_id = :turma_id,
-                            status = :status
+                        SET turma_id = :turma_id, status = :status
                         WHERE id = :id
                     ");
-
                     $stmtUpdateMatricula->execute([
                         'turma_id' => $turmaId,
                         'status' => $statusMatricula,
                         'id' => $matriculaExistente['id']
                     ]);
                 } else {
-                    // Cria uma matrícula para o ano atual.
+                    // Não existia matrícula. Vamos criar uma nova.
                     $stmtInsertMatricula = $pdo->prepare("
-                        INSERT INTO matriculas (
-                            aluno_id,
-                            turma_id,
-                            ano_letivo,
-                            data_matricula,
-                            status
-                        ) VALUES (
-                            :aluno_id,
-                            :turma_id,
-                            :ano,
-                            :data_matricula,
-                            :status
-                        )
+                        INSERT INTO matriculas (aluno_id, turma_id, ano_letivo, data_matricula, status)
+                        VALUES (:aluno_id, :turma_id, :ano, :data_matricula, :status)
                     ");
-
                     $stmtInsertMatricula->execute([
                         'aluno_id' => $id,
                         'turma_id' => $turmaId,
@@ -371,28 +296,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                         'status' => $statusMatricula
                     ]);
                 }
-
-            } elseif ($matriculaExistente) {
-                // Preserva o registro histórico, mas encerra a matrícula atual.
-                $stmtCancelar = $pdo->prepare("
-                    UPDATE matriculas
-                    SET status = 'cancelada'
-                    WHERE id = :id
-                ");
-
-                $stmtCancelar->execute([
-                    'id' => $matriculaExistente['id']
-                ]);
+            } else {
+                // Usuário escolheu "Sem turma". Se havia matrícula, devemos cancelá-la.
+                if ($matriculaExistente) {
+                    $stmtCancelar = $pdo->prepare("
+                        UPDATE matriculas
+                        SET status = 'cancelada'
+                        WHERE id = :id
+                    ");
+                    $stmtCancelar->execute(['id' => $matriculaExistente['id']]);
+                }
             }
 
             $pdo->commit();
 
             unset($_SESSION['csrf_token']);
 
-            header(
-                'Location: ' . BASE_URL
-                . '/alunos/index.php?sucesso=atualizado'
-            );
+            header('Location: ' . BASE_URL . '/alunos/index.php?sucesso=atualizado');
             exit;
 
         } catch (PDOException $ex) {
@@ -401,16 +321,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
             }
 
             if ($ex->getCode() === '23000') {
-                $erros[] = 'Não foi possível salvar. O CPF informado pode pertencer a outro aluno.';
+                $erros[] = 'Não foi possível salvar. O CPF ou E-mail informado pode pertencer a outro aluno.';
             } else {
-                $erros[] = 'Ocorreu um erro ao atualizar o aluno. Confira os dados e tente novamente.';
+                $erros[] = 'Ocorreu um erro ao atualizar o banco de dados. Confira os dados e tente novamente.';
             }
-
         } catch (Throwable $ex) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-
             $erros[] = 'Ocorreu um erro inesperado ao atualizar o aluno.';
         }
     }
@@ -727,16 +645,16 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                         </div>
 
-                        <div class="form-actions">
+                        <div class="form-actions mt-4 text-end">
                             <a
                                 href="<?= BASE_URL ?>/alunos/index.php"
-                                class="btn btn-outline-secondary"
+                                class="btn btn-outline-secondary me-2"
                             >
                                 Cancelar
                             </a>
 
                             <button type="submit" class="btn btn-primary">
-                                <i class="bi bi-check-lg me-2"></i>
+                                <i class="bi bi-check-lg me-1"></i>
                                 Salvar alterações
                             </button>
                         </div>
