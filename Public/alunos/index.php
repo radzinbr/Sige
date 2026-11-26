@@ -19,7 +19,7 @@ $busca = trim($_GET['busca'] ?? '');
 $turmaId = filter_input(INPUT_GET, 'turma', FILTER_VALIDATE_INT);
 $status = $_GET['status'] ?? '';
 
-if (!in_array($status, ['ativo', 'inativo'], true)) {
+if (!in_array($status, ['ativo', 'inativo','transferido'], true)) {
     $status = '';
 }
 

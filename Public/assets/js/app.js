@@ -105,5 +105,16 @@ if (selecionarTodos) {
             selecionados === alunoCheckboxes.length;
 
     }
-
+    
+document.getElementById('btnGerarNovaSenha')?.addEventListener('click', () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+        const array = new Uint32Array(8);
+        window.crypto.getRandomValues(array);
+        let senha = '';
+        for (let i = 0; i < 8; i++) {
+            senha += chars[array[i] % chars.length];
+    }
+        document.getElementById('nova_senha').value = senha;
+});
+   
 }

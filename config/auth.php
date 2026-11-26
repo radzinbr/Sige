@@ -3,6 +3,13 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+require_once __DIR__ . '/config.php';
+
+
+if (!defined('BASE_URL')) {
+    define('BASE_URL', '/SIGE/Public');
+}
+
 // 1. Garante que o usuário está logado
 if (empty($_SESSION['usuario_id'])) {
     header('Location: ' . BASE_URL . '/login.php');

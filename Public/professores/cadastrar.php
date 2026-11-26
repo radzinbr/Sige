@@ -24,8 +24,9 @@ $valores = [
     'telefone' => '',
     'especialidade' => '',
     'status' => 'ativo',
-    'disciplina_id' => '', // Opcional para associação automática
-    'turma_id' => ''      // Opcional para associação automática
+    'senha' => '',
+    'disciplina_id' => '',
+    'turma_id' => ''
 ];
 
 $disciplinasAtivas = [];
@@ -61,14 +62,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($valores['nome_completo'] === '') {
         $erros[] = 'O nome completo do professor é obrigatório.';
+    } elseif (mb_strlen($valores['nome_completo']) > 150) {
+        $erros[] = 'O nome completo deve ter no máximo 150 caracteres.';
     }
 
-    $disciplinaId = !empty($valores['disciplina_id']) ? (int)$valores['disciplina_id'] : null;
-    $turmaId = !empty($valores['turma_id']) ? (int)$valores['turma_id'] : null;
+    if ($valores['email'] === '') {
+        $erros[] = 'O e-mail é obrigatório, pois será usado como login do professor.';
+    } elseif (!filter_var($valores['email'], FILTER_VALIDATE_EMAIL)) {
+        $erros[] = 'Informe um endereço de e-mail válido.';
+    } elseif (mb_strlen($valores['email']) > 150) {
+        $erros[] = 'O e-mail deve ter no máximo 150 caracteres.';
+    }
 
-    // Regra lógica: Se preencher turma, precisa preencher disciplina (e vice-versa, para fazer sentido na tabela ponte)
+    if ($valores['senha'] === '') {
+        $erros[] = 'Informe ou gere uma senha inicial para o acesso do professor.';
+    } elseif (mb_strlen($valores['senha']) < 6) {
+        $erros[] = 'A senha inicial deve ter pelo menos 6 caracteres.';
+    }
+
+    if (!in_array($valores['status'], ['ativo', 'inativo'], true)) {
+        $erros[] = 'Selecione uma situação inicial válida.';
+    }
+
+    $disciplinaId = !empty($valores['disciplina_id']) ? (int) $valores['disciplina_id'] : null;
+    $turmaId = !empty($valores['turma_id']) ? (int) $valores['turma_id'] : null;
+
     if (($disciplinaId && !$turmaId) || (!$disciplinaId && $turmaId)) {
         $erros[] = 'Para realizar a atribuição automática, selecione tanto a disciplina quanto a turma, ou deixe ambas em branco.';
+    }
+
+    // Verifica se o e-mail já está em uso na tabela usuarios
+    if (empty($erros) && $pdo !== null) {
+        $stmtEmail = $pdo->prepare("SELECT id FROM usuarios WHERE email = :email LIMIT 1");
+        $stmtEmail->execute(['email' => $valores['email']]);
+        if ($stmtEmail->fetch()) {
+            $erros[] = 'Já existe um usuário cadastrado com este e-mail de login.';
+        }
     }
 
     if (empty($erros) && $pdo !== null) {
@@ -81,25 +110,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                              ) VALUES (
                                 :nome_completo, :cpf, :email, :telefone, :especialidade, :status
                              )";
-            
+
             $stmtProf = $pdo->prepare($sqlProfessor);
             $stmtProf->execute([
                 'nome_completo' => $valores['nome_completo'],
                 'cpf' => $valores['cpf'] !== '' ? $valores['cpf'] : null,
-                'email' => $valores['email'] !== '' ? $valores['email'] : null,
+                'email' => $valores['email'],
                 'telefone' => $valores['telefone'] !== '' ? $valores['telefone'] : null,
                 'especialidade' => $valores['especialidade'] !== '' ? $valores['especialidade'] : null,
                 'status' => $valores['status']
             ]);
 
-            $professorId = $pdo->lastInsertId();
+            $professorId = (int) $pdo->lastInsertId();
 
-            // 2. Se disciplina e turma foram escolhidas, criar o vínculo em disciplinas_turmas
+            // 2. Criar Usuário vinculado ao Professor
+            $senhaHash = password_hash($valores['senha'], PASSWORD_DEFAULT);
+
+            $sqlUsuario = "INSERT INTO usuarios (
+                                nome, email, senha, perfil, professor_id
+                           ) VALUES (
+                                :nome, :email, :senha, 'professor', :professor_id
+                           )";
+
+            $stmtUser = $pdo->prepare($sqlUsuario);
+            $stmtUser->execute([
+                'nome' => $valores['nome_completo'],
+                'email' => $valores['email'],
+                'senha' => $senhaHash,
+                'professor_id' => $professorId
+            ]);
+
+            // 3. Se disciplina e turma foram escolhidas, criar o vínculo em disciplinas_turmas
             if ($disciplinaId && $turmaId) {
-                // Preenche o campo textual "especialidade" com o nome da disciplina se estiver vazio
                 if ($valores['especialidade'] === '') {
                     foreach ($disciplinasAtivas as $d) {
-                        if ((int)$d['id'] === $disciplinaId) {
+                        if ((int) $d['id'] === $disciplinaId) {
                             $pdo->prepare("UPDATE professores SET especialidade = :esp WHERE id = :id")
                                 ->execute(['esp' => $d['nome'], 'id' => $professorId]);
                             break;
@@ -109,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $sqlDt = "INSERT INTO disciplinas_turmas (turma_id, disciplina_id, professor_id) 
                           VALUES (:turma_id, :disciplina_id, :professor_id)";
-                
+
                 $stmtDt = $pdo->prepare($sqlDt);
                 $stmtDt->execute([
                     'turma_id' => $turmaId,
@@ -121,6 +166,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
+            // Guarda os dados de acesso na sessão para exibir uma única vez na listagem
+            $_SESSION['credenciais_professor'] = [
+                'nome' => $valores['nome_completo'],
+                'email' => $valores['email'],
+                'senha' => $valores['senha']
+            ];
+
             header('Location: ' . BASE_URL . '/professores/index.php?sucesso=cadastrado');
             exit;
 
@@ -129,9 +181,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->rollBack();
             }
             if ($e->getCode() === '23000') {
-                $erros[] = 'Já existe um professor cadastrado com este CPF ou esta atribuição de turma/disciplina já possui um professor fixo.';
+                $erros[] = 'Já existe um professor cadastrado com este CPF/e-mail ou esta atribuição de turma/disciplina já possui um professor.';
             } else {
-                $erros[] = 'Erro no banco de dados ao salvar o professor.';
+                $erros[] = 'Erro no banco de dados ao salvar o professor e seu usuário.';
             }
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -151,7 +203,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <div class="page-header">
         <div>
             <h1 class="h3 mb-1">Cadastrar Professor</h1>
-            <p class="text-secondary mb-0">Insira os dados profissionais e atribua opcionalmente a uma turma e disciplina.</p>
+            <p class="text-secondary mb-0">Insira os dados profissionais, crie o acesso ao sistema e atribua opcionalmente uma turma.</p>
         </div>
 
         <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">
@@ -201,22 +253,43 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                         </select>
                     </div>
 
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label for="telefone" class="form-label">Telefone</label>
                         <input type="text" class="form-control" id="telefone" name="telefone" 
                                value="<?= e($valores['telefone']) ?>" placeholder="(00) 00000-0000" maxlength="25">
                     </div>
 
-                    <div class="col-md-4">
-                        <label for="email" class="form-label">E-mail</label>
-                        <input type="email" class="form-control" id="email" name="email" 
-                               value="<?= e($valores['email']) ?>" placeholder="professor@email.com" maxlength="150">
-                    </div>
-
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label for="especialidade" class="form-label">Especialidade (Texto)</label>
                         <input type="text" class="form-control" id="especialidade" name="especialidade" 
                                value="<?= e($valores['especialidade']) ?>" placeholder="Ex: Matemática" maxlength="120">
+                    </div>
+                </div>
+
+                <div class="form-section-title mb-3 text-primary">
+                    <i class="bi bi-person-lock me-1"></i> Acesso ao Sistema (Usuário)
+                </div>
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <label for="email" class="form-label">E-mail (Login de Acesso) *</label>
+                        <input type="email" class="form-control" id="email" name="email" 
+                               value="<?= e($valores['email']) ?>" placeholder="professor@sige.edu.br" required maxlength="150">
+                        <small class="text-muted">Este e-mail será utilizado para entrar no sistema.</small>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="senha" class="form-label">Senha Inicial *</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="senha" name="senha" 
+                                   value="<?= e($valores['senha']) ?>" placeholder="Mínimo 6 caracteres" required minlength="6">
+                            <button type="button" class="btn btn-outline-secondary" id="btnGerarSenha" title="Gerar senha aleatória">
+                                <i class="bi bi-shuffle me-1"></i> Gerar
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="btnToggleSenha" title="Mostrar/Ocultar senha">
+                                <i class="bi bi-eye-slash" id="iconToggleSenha"></i>
+                            </button>
+                        </div>
+                        <small class="text-muted">Clique em <strong>Gerar</strong> para criar uma senha automática.</small>
                     </div>
                 </div>
 
@@ -227,7 +300,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                         <select class="form-select" id="disciplina_id" name="disciplina_id">
                             <option value="">Nenhuma disciplina por enquanto</option>
                             <?php foreach ($disciplinasAtivas as $d): ?>
-                                <option value="<?= (int)$d['id'] ?>" <?= $valores['disciplina_id'] == $d['id'] ? 'selected' : '' ?>>
+                                <option value="<?= (int) $d['id'] ?>" <?= $valores['disciplina_id'] == $d['id'] ? 'selected' : '' ?>>
                                     <?= e($d['nome']) ?>
                                 </option>
                             <?php endforeach; ?>
@@ -239,19 +312,18 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                         <select class="form-select" id="turma_id" name="turma_id">
                             <option value="">Nenhuma turma por enquanto</option>
                             <?php foreach ($turmasAtivas as $t): ?>
-                                <option value="<?= (int)$t['id'] ?>" <?= $valores['turma_id'] == $t['id'] ? 'selected' : '' ?>>
+                                <option value="<?= (int) $t['id'] ?>" <?= $valores['turma_id'] == $t['id'] ? 'selected' : '' ?>>
                                     <?= e($t['nome']) ?> (<?= e($t['ano_letivo']) ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
-                    
                     </div>
                 </div>
 
                 <div class="form-actions d-flex justify-content-end gap-2 mt-4">
                     <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">Cancelar</a>
                     <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-save me-1"></i> Salvar Professor e Atribuição
+                        <i class="bi bi-save me-1"></i> Salvar Professor e Criar Acesso
                     </button>
                 </div>
 
@@ -260,5 +332,42 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     </div>
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const inputSenha = document.getElementById('senha');
+    const btnGerar = document.getElementById('btnGerarSenha');
+    const btnToggle = document.getElementById('btnToggleSenha');
+    const iconToggle = document.getElementById('iconToggleSenha');
+
+    function gerarSenhaAleatoria(tamanho = 8) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+        let senha = '';
+        const array = new Uint32Array(tamanho);
+        window.crypto.getRandomValues(array);
+        for (let i = 0; i < tamanho; i++) {
+            senha += chars[array[i] % chars.length];
+        }
+        return senha;
+    }
+
+    // Preenche automaticamente se o campo estiver vazio ao abrir a tela
+    if (inputSenha.value === '') {
+        inputSenha.value = gerarSenhaAleatoria(8);
+    }
+
+    btnGerar.addEventListener('click', () => {
+        inputSenha.value = gerarSenhaAleatoria(8);
+        inputSenha.type = 'text';
+        iconToggle.className = 'bi bi-eye-slash';
+    });
+
+    btnToggle.addEventListener('click', () => {
+        const oculto = inputSenha.type === 'password';
+        inputSenha.type = oculto ? 'text' : 'password';
+        iconToggle.className = oculto ? 'bi bi-eye-slash' : 'bi bi-eye';
+    });
+});
+</script>
 
 <?php require_once __DIR__ . '/../../views/layouts/footer.php'; ?>

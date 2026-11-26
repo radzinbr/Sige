@@ -66,7 +66,7 @@ try {
         }
     }
 
-    // Filtro de data final
+    // Filtro de data final''
     if ($dataFim !== '') {
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataFim)) {
             $sql .= " AND c.data_aula <= :data_fim";

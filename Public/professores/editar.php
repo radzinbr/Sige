@@ -39,6 +39,7 @@ $valores = [
 $erros = [];
 $pdo = null;
 $professor = null;
+$temUsuario = false;
 $disciplinasTextos = [];
 $disciplinasAtivas = [];
 $turmasAtivas = [];
@@ -61,6 +62,11 @@ try {
     foreach ($valores as $campo => $valor) {
         $valores[$campo] = (string) ($professor[$campo] ?? $valor);
     }
+
+    // Verifica se o professor já possui usuário na tabela usuarios
+    $stmtCheckUser = $pdo->prepare('SELECT id FROM usuarios WHERE professor_id = :id LIMIT 1');
+    $stmtCheckUser->execute(['id' => $id]);
+    $temUsuario = (bool) $stmtCheckUser->fetch();
 
     // 2. Carregar lista de disciplinas textuais para o select de especialidade
     $stmtDiscText = $pdo->query("SELECT nome FROM disciplinas WHERE status = 'ativa' AND excluido_em IS NULL ORDER BY nome ASC");
@@ -98,10 +104,9 @@ try {
         if ($acao === 'remover_atribuicao') {
             $dtIdRemover = filter_input(INPUT_POST, 'dt_id', FILTER_VALIDATE_INT);
             if ($dtIdRemover && empty($erros)) {
-                // Seta professor_id para NULL na tabela ponte (preservando histórico de chamadas/notas)
                 $stmtDel = $pdo->prepare("UPDATE disciplinas_turmas SET professor_id = NULL WHERE id = :dt_id AND professor_id = :prof_id");
                 $stmtDel->execute(['dt_id' => $dtIdRemover, 'prof_id' => $id]);
-                
+
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                 header('Location: ' . BASE_URL . '/professores/editar.php?id=' . $id . '&sucesso=atribuicao_removida');
                 exit;
@@ -113,21 +118,18 @@ try {
             if (!$novaDiscId || !$novaTurmaId) {
                 $erros[] = 'Selecione tanto a disciplina quanto a turma para adicionar a atribuição.';
             } else {
-                // Verificar se já existe a linha em disciplinas_turmas para esta turma e disciplina
                 $stmtCheckDt = $pdo->prepare("SELECT id, professor_id FROM disciplinas_turmas WHERE turma_id = :turma_id AND disciplina_id = :disc_id");
                 $stmtCheckDt->execute(['turma_id' => $novaTurmaId, 'disc_id' => $novaDiscId]);
                 $regDt = $stmtCheckDt->fetch();
 
                 if ($regDt) {
-                    if ($regDt['professor_id'] && (int)$regDt['professor_id'] !== (int)$id) {
+                    if ($regDt['professor_id'] && (int) $regDt['professor_id'] !== (int) $id) {
                         $erros[] = 'Esta turma e disciplina já possuem outro professor atribuído.';
                     } else {
-                        // Atualiza vinculando este professor
                         $stmtUpDt = $pdo->prepare("UPDATE disciplinas_turmas SET professor_id = :prof_id WHERE id = :dt_id");
                         $stmtUpDt->execute(['prof_id' => $id, 'dt_id' => $regDt['id']]);
                     }
                 } else {
-                    // Insere novo vínculo
                     $stmtInsDt = $pdo->prepare("INSERT INTO disciplinas_turmas (turma_id, disciplina_id, professor_id) VALUES (:turma_id, :disc_id, :prof_id)");
                     $stmtInsDt->execute(['turma_id' => $novaTurmaId, 'disc_id' => $novaDiscId, 'prof_id' => $id]);
                 }
@@ -139,14 +141,16 @@ try {
                 }
             }
         } else {
-            // Atualização dos dados cadastrais do professor
+            // Atualização dos dados cadastrais do professor e acesso
             foreach ($valores as $campo => $valor) {
                 $valores[$campo] = trim((string) ($_POST[$campo] ?? ''));
             }
 
+            $novaSenha = trim((string) ($_POST['nova_senha'] ?? ''));
+
             if ($valores['nome_completo'] === '') {
                 $erros[] = 'O nome do professor é obrigatório.';
-            } elseif (strlen($valores['nome_completo']) > 150) {
+            } elseif (mb_strlen($valores['nome_completo']) > 150) {
                 $erros[] = 'O nome deve ter no máximo 150 caracteres.';
             }
 
@@ -155,15 +159,15 @@ try {
                 $erros[] = 'O CPF deve conter 11 números.';
             }
 
-            if (strlen($valores['especialidade']) > 100) {
-                $erros[] = 'A especialidade deve ter no máximo 100 caracteres.';
+            if (mb_strlen($valores['especialidade']) > 120) {
+                $erros[] = 'A especialidade deve ter no máximo 120 caracteres.';
             }
 
-            if ($valores['email'] !== '' && (!filter_var($valores['email'], FILTER_VALIDATE_EMAIL) || strlen($valores['email']) > 150)) {
+            if ($valores['email'] !== '' && (!filter_var($valores['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($valores['email']) > 150)) {
                 $erros[] = 'Informe um e-mail válido com até 150 caracteres.';
             }
 
-            if (strlen($valores['telefone']) > 25) {
+            if (mb_strlen($valores['telefone']) > 25) {
                 $erros[] = 'O telefone deve ter no máximo 25 caracteres.';
             }
 
@@ -171,11 +175,39 @@ try {
                 $erros[] = 'Selecione um status válido.';
             }
 
+            if ($novaSenha !== '' && mb_strlen($novaSenha) < 6) {
+                $erros[] = 'A nova senha provisória deve ter pelo menos 6 caracteres.';
+            }
+
+            if (($temUsuario || $novaSenha !== '') && $valores['email'] === '') {
+                $erros[] = 'O e-mail é obrigatório para professores que possuem ou estão recebendo acesso ao sistema.';
+            }
+
+            // Verifica se o e-mail já está em uso por outro usuário
+            if (empty($erros) && $valores['email'] !== '') {
+                $stmtEmailUser = $pdo->prepare("
+                    SELECT id FROM usuarios 
+                    WHERE email = :email 
+                      AND (professor_id IS NULL OR professor_id != :prof_id) 
+                    LIMIT 1
+                ");
+                $stmtEmailUser->execute([
+                    'email'   => $valores['email'],
+                    'prof_id' => $id
+                ]);
+                if ($stmtEmailUser->fetch()) {
+                    $erros[] = 'Este e-mail já está sendo utilizado como login por outro usuário.';
+                }
+            }
+
             if (empty($erros)) {
+                $pdo->beginTransaction();
+
                 $cpfFormatado = $cpfNumeros !== ''
                     ? substr($cpfNumeros, 0, 3) . '.' . substr($cpfNumeros, 3, 3) . '.' . substr($cpfNumeros, 6, 3) . '-' . substr($cpfNumeros, 9, 2)
                     : null;
 
+                // 1. Atualiza os dados na tabela professores
                 $sql = 'UPDATE professores SET
                             nome_completo = :nome_completo,
                             cpf = :cpf,
@@ -189,13 +221,68 @@ try {
                 $stmtUpdate = $pdo->prepare($sql);
                 $stmtUpdate->execute([
                     'nome_completo' => $valores['nome_completo'],
-                    'cpf' => $cpfFormatado,
+                    'cpf'           => $cpfFormatado,
                     'especialidade' => $valores['especialidade'] !== '' ? $valores['especialidade'] : null,
-                    'email' => $valores['email'] !== '' ? $valores['email'] : null,
-                    'telefone' => $valores['telefone'] !== '' ? $valores['telefone'] : null,
-                    'status' => $valores['status'],
-                    'id' => $id
+                    'email'         => $valores['email'] !== '' ? $valores['email'] : null,
+                    'telefone'      => $valores['telefone'] !== '' ? $valores['telefone'] : null,
+                    'status'        => $valores['status'],
+                    'id'            => $id
                 ]);
+
+                // 2. Sincroniza ou cria o acesso na tabela usuarios
+                $stmtBuscaUser = $pdo->prepare("SELECT id FROM usuarios WHERE professor_id = :professor_id LIMIT 1");
+                $stmtBuscaUser->execute(['professor_id' => $id]);
+                $usuarioExistente = $stmtBuscaUser->fetch();
+
+                if ($usuarioExistente) {
+                    if ($novaSenha !== '') {
+                        $senhaHash = password_hash($novaSenha, PASSWORD_DEFAULT);
+                        $stmtUpdUser = $pdo->prepare("
+                            UPDATE usuarios 
+                            SET nome = :nome, email = :email, senha = :senha 
+                            WHERE id = :id
+                        ");
+                        $stmtUpdUser->execute([
+                            'nome'  => $valores['nome_completo'],
+                            'email' => $valores['email'],
+                            'senha' => $senhaHash,
+                            'id'    => $usuarioExistente['id']
+                        ]);
+                    } else {
+                        $stmtUpdUser = $pdo->prepare("
+                            UPDATE usuarios 
+                            SET nome = :nome, email = :email 
+                            WHERE id = :id
+                        ");
+                        $stmtUpdUser->execute([
+                            'nome'  => $valores['nome_completo'],
+                            'email' => $valores['email'],
+                            'id'    => $usuarioExistente['id']
+                        ]);
+                    }
+                } elseif ($novaSenha !== '' && $valores['email'] !== '') {
+                    $senhaHash = password_hash($novaSenha, PASSWORD_DEFAULT);
+                    $stmtInsUser = $pdo->prepare("
+                        INSERT INTO usuarios (nome, email, senha, perfil, professor_id)
+                        VALUES (:nome, :email, :senha, 'professor', :professor_id)
+                    ");
+                    $stmtInsUser->execute([
+                        'nome'         => $valores['nome_completo'],
+                        'email'        => $valores['email'],
+                        'senha'        => $senhaHash,
+                        'professor_id' => $id
+                    ]);
+                }
+
+                $pdo->commit();
+
+                if ($novaSenha !== '') {
+                    $_SESSION['credenciais_professor'] = [
+                        'nome'  => $valores['nome_completo'],
+                        'email' => $valores['email'],
+                        'senha' => $novaSenha
+                    ];
+                }
 
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                 header('Location: ' . BASE_URL . '/professores/index.php?sucesso=atualizado');
@@ -204,12 +291,18 @@ try {
         }
     }
 } catch (PDOException $e) {
+    if ($pdo !== null && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     if ($e->getCode() === '23000') {
-        $erros[] = 'Este CPF já está cadastrado para outro professor.';
+        $erros[] = 'Este CPF ou e-mail já está cadastrado para outro registro.';
     } else {
         $erros[] = 'Não foi possível salvar as alterações. Verifique o banco de dados.';
     }
 } catch (Exception $e) {
+    if ($pdo !== null && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     $erros[] = 'Não foi possível conectar ao banco de dados.';
 }
 
@@ -221,7 +314,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <div class="page-header">
         <div>
             <h1 class="h3 mb-1">Editar professor</h1>
-            <p class="text-secondary mb-0">Atualize as informações cadastrais e gerencie as atribuições de turmas.</p>
+            <p class="text-secondary mb-0">Atualize as informações cadastrais, acesso ao sistema e atribuições de turmas.</p>
         </div>
 
         <a href="<?= BASE_URL ?>/professores/index.php" class="btn btn-outline-secondary">
@@ -231,7 +324,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
 
     <?php if (isset($_GET['sucesso'])): ?>
         <?php
-        $msgSucesso = match($_GET['sucesso']) {
+        $msgSucesso = match ($_GET['sucesso']) {
             'atribuicao_adicionada' => 'Atribuição de turma adicionada com sucesso!',
             'atribuicao_removida' => 'Atribuição de turma removida com sucesso!',
             default => null
@@ -256,11 +349,16 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <?php endif; ?>
 
     <?php if ($professor): ?>
-        
-        <!-- FORMULÁRIO DE DADOS CADASTRAIS -->
+
+        <!-- FORMULÁRIO DE DADOS CADASTRAIS E ACESSO -->
         <div class="dashboard-panel mb-4">
-            <div class="dashboard-panel-header">
+            <div class="dashboard-panel-header d-flex justify-content-between align-items-center">
                 <h2 class="h5 mb-0">Dados cadastrais</h2>
+                <?php if ($temUsuario): ?>
+                    <span class="badge text-bg-success"><i class="bi bi-person-check me-1"></i> Possui login ativo</span>
+                <?php else: ?>
+                    <span class="badge text-bg-warning"><i class="bi bi-person-x me-1"></i> Sem login cadastrado</span>
+                <?php endif; ?>
             </div>
 
             <div class="p-4">
@@ -269,7 +367,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                     <input type="hidden" name="acao" value="atualizar_dados">
                     <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-4">
                         <div class="col-md-8">
                             <label for="nome_completo" class="form-label">Nome completo *</label>
                             <input type="text" class="form-control" id="nome_completo" name="nome_completo" 
@@ -295,9 +393,10 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                         </div>
 
                         <div class="col-md-6">
-                            <label for="email" class="form-label">E-mail</label>
+                            <label for="email" class="form-label">E-mail (Login) <?= $temUsuario ? '*' : '' ?></label>
                             <input type="email" class="form-control" id="email" name="email" 
-                                   maxlength="150" value="<?= e($valores['email']) ?>" placeholder="professor@escola.com">
+                                   maxlength="150" value="<?= e($valores['email']) ?>" placeholder="professor@sige.edu.br"
+                                   <?= $temUsuario ? 'required' : '' ?>>
                         </div>
 
                         <div class="col-md-6">
@@ -312,6 +411,33 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                 <option value="ativo" <?= $valores['status'] === 'ativo' ? 'selected' : '' ?>>Ativo</option>
                                 <option value="inativo" <?= $valores['status'] === 'inativo' ? 'selected' : '' ?>>Inativo</option>
                             </select>
+                        </div>
+                    </div>
+
+                    <div class="form-section-title mb-3 text-primary">
+                        <i class="bi bi-key me-1"></i> Acesso ao Sistema (Redefinir Senha)
+                    </div>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="nova_senha" class="form-label">
+                                <?= $temUsuario ? 'Nova Senha Provisória (Opcional)' : 'Criar Senha de Acesso (Opcional)' ?>
+                            </label>
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="nova_senha" name="nova_senha" 
+                                       placeholder="<?= $temUsuario ? 'Deixe em branco para manter a senha atual' : 'Preencha para criar um login para este professor' ?>" 
+                                       minlength="6">
+                                <button type="button" class="btn btn-outline-secondary" id="btnGerarNovaSenha" title="Gerar senha aleatória">
+                                    <i class="bi bi-shuffle me-1"></i> Gerar
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="btnToggleNovaSenha" title="Mostrar/Ocultar senha">
+                                    <i class="bi bi-eye-slash" id="iconToggleNovaSenha"></i>
+                                </button>
+                            </div>
+                            <small class="text-muted">
+                                <?= $temUsuario 
+                                    ? 'Preencha apenas se o professor esqueceu a senha (mínimo 6 caracteres).' 
+                                    : 'Como este professor ainda não possui usuário, preencher este campo criará o login dele.' ?>
+                            </small>
                         </div>
                     </div>
 
@@ -388,7 +514,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                 <select class="form-select" id="nova_disciplina_id" name="nova_disciplina_id" required>
                                     <option value="">Selecione a disciplina...</option>
                                     <?php foreach ($disciplinasAtivas as $disc): ?>
-                                        <option value="<?= (int)$disc['id'] ?>"><?= e($disc['nome']) ?></option>
+                                        <option value="<?= (int) $disc['id'] ?>"><?= e($disc['nome']) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -398,7 +524,7 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
                                 <select class="form-select" id="nova_turma_id" name="nova_turma_id" required>
                                     <option value="">Selecione a turma...</option>
                                     <?php foreach ($turmasAtivas as $turma): ?>
-                                        <option value="<?= (int)$turma['id'] ?>">
+                                        <option value="<?= (int) $turma['id'] ?>">
                                             <?= e($turma['nome']) ?> (<?= e($turma['ano_letivo']) ?>)
                                         </option>
                                     <?php endforeach; ?>
@@ -420,4 +546,34 @@ require_once __DIR__ . '/../../views/layouts/sidebar.php';
     <?php endif; ?>
 </div>
 
-<?php require_once __DIR__ . '/../../views/layouts/footer.php'; ?>  
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const inputSenha = document.getElementById('nova_senha');
+    const btnGerar = document.getElementById('btnGerarNovaSenha');
+    const btnToggle = document.getElementById('btnToggleNovaSenha');
+    const iconToggle = document.getElementById('iconToggleNovaSenha');
+
+    if (!inputSenha || !btnGerar || !btnToggle) return;
+
+    btnGerar.addEventListener('click', () => {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+        const array = new Uint32Array(8);
+        window.crypto.getRandomValues(array);
+        let senha = '';
+        for (let i = 0; i < 8; i++) {
+            senha += chars[array[i] % chars.length];
+        }
+        inputSenha.value = senha;
+        inputSenha.type = 'text';
+        iconToggle.className = 'bi bi-eye-slash';
+    });
+
+    btnToggle.addEventListener('click', () => {
+        const oculto = inputSenha.type === 'password';
+        inputSenha.type = oculto ? 'text' : 'password';
+        iconToggle.className = oculto ? 'bi bi-eye-slash' : 'bi bi-eye';
+    });
+});
+</script>
+
+<?php require_once __DIR__ . '/../../views/layouts/footer.php'; ?>

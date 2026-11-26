@@ -120,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $erros[] = 'Informe um e-mail válido.';
     }
 
-    if (!in_array($valores['status'], ['ativo', 'inativo'], true)) {
+    if (!in_array($valores['status'], ['ativo', 'inativo', 'transferido'], true)) {
         $erros[] = 'Selecione um status válido.';
     }
 
@@ -671,6 +671,10 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                                 <option value="inativo" <?= $valores['status'] === 'inativo' ? 'selected' : '' ?>>
                                     Inativo
+                                </option>
+
+                                <option value="transferido" <?= $valores['status'] === 'transferido' ? 'selected' : '' ?>>
+                                    Transferido
                                 </option>
                             </select>
                         </div>

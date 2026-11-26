@@ -158,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
         $erros[] = 'Informe um e-mail válido.';
     }
 
-    if (!in_array($aluno['status'], ['ativo', 'inativo'], true)) {
+    if (!in_array($aluno['status'], ['ativo', 'inativo', 'transferido'], true)) {
         $erros[] = 'Selecione um status válido.';
     }
 
@@ -253,25 +253,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                 'id' => $id
             ]);
 
-            // 2. Gerencia a Matrícula
+            // 2. Gerencia a Matrícula no ano letivo atual
             $anoAtual = (int) date('Y');
 
-            // Verifica se há uma matrícula ativa
             $stmtVerificaMatricula = $pdo->prepare("
                 SELECT id, turma_id 
                 FROM matriculas 
-                WHERE aluno_id = :aluno_id AND status = 'ativa'
+                WHERE aluno_id = :aluno_id AND ano_letivo = :ano_letivo
                 FOR UPDATE
             ");
-            $stmtVerificaMatricula->execute(['aluno_id' => $id]);
+            $stmtVerificaMatricula->execute([
+                'aluno_id' => $id,
+                'ano_letivo' => $anoAtual
+            ]);
             $matriculaExistente = $stmtVerificaMatricula->fetch();
 
             if ($turmaId !== null) {
                 // Usuário selecionou uma turma
-                $statusMatricula = $aluno['status'] === 'ativo' ? 'ativa' : 'trancada';
+                $statusMatricula = $aluno['status'] === 'ativo' ? 'ativa' : 'cancelada';
 
                 if ($matriculaExistente) {
-                    // Já existia matrícula. Vamos atualizar a turma e o status.
+                    // Já existia matrícula no ano letivo. Atualiza a turma e o status.
                     $stmtUpdateMatricula = $pdo->prepare("
                         UPDATE matriculas
                         SET turma_id = :turma_id, status = :status
@@ -283,7 +285,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                         'id' => $matriculaExistente['id']
                     ]);
                 } else {
-                    // Não existia matrícula. Vamos criar uma nova.
+                    // Não existia matrícula no ano letivo. Cria uma nova.
                     $stmtInsertMatricula = $pdo->prepare("
                         INSERT INTO matriculas (aluno_id, turma_id, ano_letivo, data_matricula, status)
                         VALUES (:aluno_id, :turma_id, :ano, :data_matricula, :status)
@@ -297,7 +299,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $aluno !== null && $pdo !== null) {
                     ]);
                 }
             } else {
-                // Usuário escolheu "Sem turma". Se havia matrícula, devemos cancelá-la.
+                // Usuário escolheu "Sem turma". Se havia matrícula, cancela.
                 if ($matriculaExistente) {
                     $stmtCancelar = $pdo->prepare("
                         UPDATE matriculas
@@ -639,6 +641,9 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                     </option>
                                     <option value="inativo" <?= $aluno['status'] === 'inativo' ? 'selected' : '' ?>>
                                         Inativo
+                                    </option>
+                                    <option value="transferido" <?= $aluno['status'] === 'transferido' ? 'selected' : '' ?>>
+                                        Transferido
                                     </option>
                                 </select>
                             </div>
