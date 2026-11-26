@@ -127,10 +127,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $senhaHash = password_hash($valores['senha'], PASSWORD_DEFAULT);
 
             $sqlUsuario = "INSERT INTO usuarios (
-                                nome, email, senha, perfil, professor_id
-                           ) VALUES (
-                                :nome, :email, :senha, 'professor', :professor_id
-                           )";
+                    nome, email, senha, perfil, professor_id, trocar_senha
+               ) VALUES (
+                    :nome, :email, :senha, 'professor', :professor_id, 1
+               )";
 
             $stmtUser = $pdo->prepare($sqlUsuario);
             $stmtUser->execute([

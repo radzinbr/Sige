@@ -16,6 +16,15 @@ if (empty($_SESSION['usuario_id'])) {
     exit;
 }
 
+$paginaAtual = basename($_SERVER['PHP_SELF'] ?? '');
+
+if (
+    !empty($_SESSION['trocar_senha']) &&
+    !in_array($paginaAtual, ['redefinir_senha.php', 'logout.php'], true)
+) {
+    header('Location: ' . BASE_URL . '/redefinir_senha.php');
+    exit;
+}
 /**
  * Restringe o acesso apenas para administradores
  */
@@ -26,3 +35,6 @@ function exigirAdmin(): void {
         exit;
     }
 }
+
+
+

@@ -14,8 +14,13 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Se já estiver logado, redireciona direto para a home/dashboard
+// Se já estiver logado, verifica se precisa trocar a senha antes de ir para a home
 if (!empty($_SESSION['usuario_id'])) {
+    if (!empty($_SESSION['trocar_senha']) && (int) $_SESSION['trocar_senha'] === 1) {
+        header('Location: ' . BASE_URL . '/redefinir_senha.php');
+        exit;
+    }
+
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 }
@@ -37,8 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $database = new Database();
             $pdo = $database->connect();
 
-            // Atualizado para buscar perfil e professor_id
-            $stmt = $pdo->prepare("SELECT id, nome, email, senha, perfil, professor_id FROM usuarios WHERE email = :email");
+            // Incluído trocar_senha na consulta
+            $stmt = $pdo->prepare("SELECT id, nome, email, senha, perfil, professor_id, trocar_senha FROM usuarios WHERE email = :email LIMIT 1");
             $stmt->execute(['email' => $email]);
             $usuario = $stmt->fetch();
 
@@ -49,9 +54,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Atribui as credenciais e o perfil à sessão
                 $_SESSION['usuario_id'] = (int) $usuario['id'];
                 $_SESSION['usuario_nome'] = $usuario['nome'];
-                $_SESSION['usuario_perfil'] = $usuario['perfil']; // Ex: 'admin' ou 'professor'
+                $_SESSION['usuario_perfil'] = $usuario['perfil'];
                 $_SESSION['professor_id'] = $usuario['professor_id'] ? (int) $usuario['professor_id'] : null;
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                $_SESSION['trocar_senha'] = (int) ($usuario['trocar_senha'] ?? 0);
+
+                if ($_SESSION['trocar_senha'] === 1) {
+                    header('Location: ' . BASE_URL . '/redefinir_senha.php');
+                    exit;
+                }
 
                 header('Location: ' . BASE_URL . '/index.php');
                 exit;
@@ -67,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -75,12 +87,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css">
 </head>
+
 <body class="bg-light d-flex align-items-center justify-content-center vh-100">
 
     <div class="container">
         <div class="row justify-content-center">
             <div class="col-md-5 col-lg-4">
-                
+
                 <div class="text-center mb-4">
                     <h1 class="h3 fw-bold text-primary mb-1">
                         <i class="bi bi-mortarboard-fill me-2"></i><?= e(APP_NAME) ?>
@@ -103,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <label for="email" class="form-label small fw-semibold">E-mail</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light"><i class="bi bi-envelope"></i></span>
-                                    <input type="email" class="form-control" id="email" name="email" 
-                                           value="<?= e($email) ?>" placeholder="seu.email@escola.com" required autofocus>
+                                    <input type="email" class="form-control" id="email" name="email"
+                                        value="<?= e($email) ?>" placeholder="seu.email@escola.com" required autofocus>
                                 </div>
                             </div>
 
@@ -112,8 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <label for="senha" class="form-label small fw-semibold">Senha</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light"><i class="bi bi-lock"></i></span>
-                                    <input type="password" class="form-control" id="senha" name="senha" 
-                                           placeholder="Sua senha" required>
+                                    <input type="password" class="form-control" id="senha" name="senha"
+                                        placeholder="Sua senha" required>
                                 </div>
                             </div>
 
@@ -134,4 +147,5 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
+
 </html>

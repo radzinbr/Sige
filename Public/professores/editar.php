@@ -237,9 +237,9 @@ try {
                 if ($usuarioExistente) {
                     if ($novaSenha !== '') {
                         $senhaHash = password_hash($novaSenha, PASSWORD_DEFAULT);
-                        $stmtUpdUser = $pdo->prepare("
+                       $stmtUpdUser = $pdo->prepare("
                             UPDATE usuarios 
-                            SET nome = :nome, email = :email, senha = :senha 
+                            SET nome = :nome, email = :email, senha = :senha, trocar_senha = 1 
                             WHERE id = :id
                         ");
                         $stmtUpdUser->execute([
@@ -262,9 +262,9 @@ try {
                     }
                 } elseif ($novaSenha !== '' && $valores['email'] !== '') {
                     $senhaHash = password_hash($novaSenha, PASSWORD_DEFAULT);
-                    $stmtInsUser = $pdo->prepare("
-                        INSERT INTO usuarios (nome, email, senha, perfil, professor_id)
-                        VALUES (:nome, :email, :senha, 'professor', :professor_id)
+                   $stmtInsUser = $pdo->prepare("
+                        INSERT INTO usuarios (nome, email, senha, perfil, professor_id, trocar_senha)
+                        VALUES (:nome, :email, :senha, 'professor', :professor_id, 1)
                     ");
                     $stmtInsUser->execute([
                         'nome'         => $valores['nome_completo'],
