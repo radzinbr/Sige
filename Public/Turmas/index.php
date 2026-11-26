@@ -64,11 +64,10 @@ try {
                 WHERE dt.turma_id = t.id
             ) AS professores_atribuidos
         FROM turmas t
-        LEFT JOIN matriculas m
-            ON m.turma_id = t.id
-            AND m.ano_letivo = t.ano_letivo
-        LEFT JOIN alunos a 
-            ON a.id = m.aluno_id
+       LEFT JOIN matriculas m
+    ON m.turma_id = t.id
+LEFT JOIN alunos a
+    ON a.id = m.aluno_id
         WHERE t.excluido_em IS NULL
     ";
 

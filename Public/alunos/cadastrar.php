@@ -1,10 +1,12 @@
-
 <?php
 
 session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/auth.php';
+
+exigirAdmin();
 
 $currentPage = 'alunos';
 
@@ -43,7 +45,7 @@ function e($valor): string
     );
 }
 
-// Carrega as turmas cadastradas no banco.
+// Carrega as turmas ativas cadastradas no banco.
 try {
     $database = new Database();
     $pdo = $database->connect();
@@ -122,66 +124,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $erros[] = 'Selecione um status válido.';
     }
 
-    if (
-        $valores['cpf'] !== '' &&
-        mb_strlen($valores['cpf']) > 14
-    ) {
+    if ($valores['cpf'] !== '' && mb_strlen($valores['cpf']) > 14) {
         $erros[] = 'O CPF deve ter no máximo 14 caracteres.';
     }
 
-    if (
-        $valores['rg'] !== '' &&
-        mb_strlen($valores['rg']) > 20
-    ) {
+    if ($valores['rg'] !== '' && mb_strlen($valores['rg']) > 20) {
         $erros[] = 'O RG deve ter no máximo 20 caracteres.';
     }
 
-    if (
-        $valores['email'] !== '' &&
-        mb_strlen($valores['email']) > 150
-    ) {
+    if ($valores['email'] !== '' && mb_strlen($valores['email']) > 150) {
         $erros[] = 'O e-mail deve ter no máximo 150 caracteres.';
     }
 
-    if (
-        $valores['telefone'] !== '' &&
-        mb_strlen($valores['telefone']) > 25
-    ) {
+    if ($valores['telefone'] !== '' && mb_strlen($valores['telefone']) > 25) {
         $erros[] = 'O telefone deve ter no máximo 25 caracteres.';
     }
 
-    if (
-        $valores['cep'] !== '' &&
-        mb_strlen($valores['cep']) > 9
-    ) {
+    if ($valores['cep'] !== '' && mb_strlen($valores['cep']) > 9) {
         $erros[] = 'O CEP deve ter no máximo 9 caracteres.';
     }
 
-    if (
-        $valores['logradouro'] !== '' &&
-        mb_strlen($valores['logradouro']) > 150
-    ) {
+    if ($valores['logradouro'] !== '' && mb_strlen($valores['logradouro']) > 150) {
         $erros[] = 'O logradouro deve ter no máximo 150 caracteres.';
     }
 
-    if (
-        $valores['numero'] !== '' &&
-        mb_strlen($valores['numero']) > 20
-    ) {
+    if ($valores['numero'] !== '' && mb_strlen($valores['numero']) > 20) {
         $erros[] = 'O número deve ter no máximo 20 caracteres.';
     }
 
-    if (
-        $valores['bairro'] !== '' &&
-        mb_strlen($valores['bairro']) > 100
-    ) {
+    if ($valores['bairro'] !== '' && mb_strlen($valores['bairro']) > 100) {
         $erros[] = 'O bairro deve ter no máximo 100 caracteres.';
     }
 
-    if (
-        $valores['cidade'] !== '' &&
-        mb_strlen($valores['cidade']) > 100
-    ) {
+    if ($valores['cidade'] !== '' && mb_strlen($valores['cidade']) > 100) {
         $erros[] = 'A cidade deve ter no máximo 100 caracteres.';
     }
 
@@ -223,7 +198,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction();
 
-            // Gera uma matrícula única.
             $matricula = 'ALU-' . date('Y') . '-'
                 . strtoupper(bin2hex(random_bytes(4)));
 
@@ -271,9 +245,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'data_nascimento' => $valores['data_nascimento'],
                 'cpf' => $valores['cpf'] !== '' ? $valores['cpf'] : null,
                 'rg' => $valores['rg'] !== '' ? $valores['rg'] : null,
-                'sexo' => $valores['sexo'] !== ''
-                    ? $valores['sexo']
-                    : 'Nao informado',
+                'sexo' => $valores['sexo'] !== '' ? $valores['sexo'] : 'Nao informado',
                 'email' => $valores['email'] !== '' ? $valores['email'] : null,
                 'telefone' => $valores['telefone'] !== '' ? $valores['telefone'] : null,
                 'cep' => $valores['cep'] !== '' ? $valores['cep'] : null,
@@ -291,7 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($turmaId !== null) {
                 $statusMatricula = $valores['status'] === 'ativo'
                     ? 'ativa'
-                    : 'trancada';
+                    : 'cancelada';
 
                 $stmtMatricula = $pdo->prepare("
                     INSERT INTO matriculas (
@@ -320,8 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->commit();
 
-            // Evita reenviar o formulário ao atualizar a página.
-            unset($_SESSION['csrf_token']);
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
             header(
                 'Location: ' . BASE_URL
@@ -335,9 +306,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($ex->getCode() === '23000') {
-                $erros[] = 'Não foi possível cadastrar. O CPF informado pode já estar registrado.';
+                $erros[] = 'Não foi possível cadastrar. O CPF ou registro informado pode já estar duplicado.';
             } else {
-                $erros[] = 'Ocorreu um erro ao salvar o aluno. Confira os dados e tente novamente.';
+                $erros[] = 'Ocorreu um erro ao salvar o aluno: ' . $ex->getMessage();
             }
 
         } catch (Throwable $ex) {

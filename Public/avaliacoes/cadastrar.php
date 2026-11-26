@@ -139,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     // ADICIONE ESTA LINHA TEMPORARIAMENTE:
     $erros[] = 'ERRO TÉCNICO: ' . $e->getMessage();
-}
+}   
     }
 }
 

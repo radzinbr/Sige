@@ -46,11 +46,14 @@ try {
     // Filtro por termo (turma ou disciplina ou conteúdo)
     if ($busca !== '') {
         $sql .= " AND (
-            t.nome LIKE :busca OR 
-            d.nome LIKE :busca OR 
-            c.conteudo LIKE :busca
+            t.nome LIKE :busca_1 OR 
+            d.nome LIKE :busca_2 OR 
+            c.conteudo LIKE :busca_3
         )";
-        $params['busca'] = '%' . $busca . '%';
+        $termoBusca = '%' . $busca . '%';
+        $params['busca_1'] = $termoBusca;
+        $params['busca_2'] = $termoBusca;
+        $params['busca_3'] = $termoBusca;
     }
 
     // Filtro de data inicial

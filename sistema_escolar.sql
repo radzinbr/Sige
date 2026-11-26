@@ -292,8 +292,12 @@ CREATE TABLE `usuarios` (
 -- Dumping data for table `usuarios`
 --
 
+INSERT INTO `usuarios` (`nome`, `email`, `senha`, `perfil`, `criado_em`, `atualizado_em`, `excluido_em`) VALUES
+('Administrador Geral', 'admin@escola.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin', '2026-11-11 10:26:14', '2026-11-11 10:26:14', NULL);
+
 INSERT INTO `usuarios` (`id`, `nome`, `email`, `senha`, `perfil`, `criado_em`, `atualizado_em`, `excluido_em`) VALUES
-(1, 'Administrador Geral', 'admin@escola.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin', '2026-11-11 10:26:14', '2026-11-11 10:26:14', NULL);
+('Professor', 'Professor@escola.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Professor', '2026-11-11 10:26:14', '2026-11-11 10:26:14', NULL);
+
 
 --
 -- Indexes for dumped tables

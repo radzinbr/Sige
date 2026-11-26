@@ -37,7 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $database = new Database();
             $pdo = $database->connect();
 
-            $stmt = $pdo->prepare("SELECT id, nome, email, senha, perfil FROM usuarios WHERE email = :email");
+            // Atualizado para buscar perfil e professor_id
+            $stmt = $pdo->prepare("SELECT id, nome, email, senha, perfil, professor_id FROM usuarios WHERE email = :email");
             $stmt->execute(['email' => $email]);
             $usuario = $stmt->fetch();
 
@@ -45,10 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Previne ataques de Session Fixation
                 session_regenerate_id(true);
 
-                // Atribui as credenciais à sessão
+                // Atribui as credenciais e o perfil à sessão
                 $_SESSION['usuario_id'] = (int) $usuario['id'];
                 $_SESSION['usuario_nome'] = $usuario['nome'];
-                $_SESSION['usuario_perfil'] = $usuario['perfil'];
+                $_SESSION['usuario_perfil'] = $usuario['perfil']; // Ex: 'admin' ou 'professor'
+                $_SESSION['professor_id'] = $usuario['professor_id'] ? (int) $usuario['professor_id'] : null;
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
                 header('Location: ' . BASE_URL . '/index.php');
@@ -58,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
         } catch (Throwable $e) {
-            $erro = 'Ocorreu um erro ao tentar realizar o login. Tente novamente.';
+            $erro = $e->getMessage();
         }
     }
 }
