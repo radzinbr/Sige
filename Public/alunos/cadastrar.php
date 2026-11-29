@@ -45,22 +45,22 @@ function e($valor): string
     );
 }
 
-// Carrega as turmas ativas cadastradas no banco.
+// Carrega as turmas ativas e não excluídas cadastradas no banco.
 try {
     $database = new Database();
     $pdo = $database->connect();
 
-    $stmt = $pdo->query(
-        "SELECT id, nome
-         FROM turmas
-         WHERE status = 'ativa'
-         ORDER BY nome"
-    );
+    $stmt = $pdo->query("
+        SELECT id, nome, ano_letivo
+        FROM turmas
+        WHERE status = 'ativa' AND excluido_em IS NULL
+        ORDER BY ano_letivo DESC, nome ASC
+    ");
 
     $turmas = $stmt->fetchAll();
 
-} catch (Exception $ex) {
-    $erros[] = 'Não foi possível carregar as turmas. Verifique o banco de dados.';
+} catch (Throwable $ex) {
+    $erros[] = 'Não foi possível carregar as turmas. Verifique a conexão com o banco de dados.';
 }
 
 // Processa o formulário.
@@ -179,11 +179,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$turmaId || $turmaId <= 0) {
             $erros[] = 'Selecione uma turma válida.';
         } elseif ($pdo !== null) {
-            $stmtTurma = $pdo->prepare(
-                "SELECT id
-                 FROM turmas
-                 WHERE id = :id AND status = 'ativa'"
-            );
+            $stmtTurma = $pdo->prepare("
+                SELECT id
+                FROM turmas
+                WHERE id = :id AND status = 'ativa' AND excluido_em IS NULL
+            ");
 
             $stmtTurma->execute(['id' => $turmaId]);
 
@@ -193,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // Salva o aluno e, se necessário, a matrícula.
+    // Salva o aluno e, se necessário, a matrícula na mesma transação.
     if (empty($erros) && $pdo !== null) {
         try {
             $pdo->beginTransaction();
@@ -306,9 +306,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($ex->getCode() === '23000') {
-                $erros[] = 'Não foi possível cadastrar. O CPF ou registro informado pode já estar duplicado.';
+                $erros[] = 'Não foi possível cadastrar. O CPF ou registro informado já está em uso.';
             } else {
-                $erros[] = 'Ocorreu um erro ao salvar o aluno: ' . $ex->getMessage();
+                $erros[] = 'Não foi possível concluir o cadastro do aluno no banco de dados.';
             }
 
         } catch (Throwable $ex) {
@@ -327,12 +327,13 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 ?>
 
 <main class="content">
-    <div class="container-fluid">
+    <div class="container-fluid px-0">
 
-        <div class="page-header mb-4">
+        <!-- CABEÇALHO -->
+        <div class="page-header mb-3 mb-md-4">
             <div>
-                <h1 class="fw-bold mb-1">Cadastrar aluno</h1>
-                <p class="text-muted mb-0">
+                <h1 class="h3 fw-bold mb-1">Cadastrar aluno</h1>
+                <p class="text-muted small mb-0">
                     Preencha os dados para cadastrar um novo aluno.
                 </p>
             </div>
@@ -342,7 +343,7 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                     href="<?= BASE_URL ?>/alunos/importar.php"
                     class="btn btn-outline-primary"
                 >
-                    <i class="bi bi-file-earmark-pdf me-2"></i>
+                    <i class="bi bi-file-earmark-pdf me-1"></i>
                     Importar PDF
                 </a>
 
@@ -350,35 +351,38 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                     href="<?= BASE_URL ?>/alunos/index.php"
                     class="btn btn-outline-secondary"
                 >
-                    <i class="bi bi-arrow-left me-2"></i>
+                    <i class="bi bi-arrow-left me-1"></i>
                     Voltar
                 </a>
             </div>
         </div>
 
+        <!-- ALERTAS DE VALIDAÇÃO -->
         <?php if (!empty($erros)): ?>
-            <div class="alert alert-danger" role="alert">
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
                 <strong>Não foi possível cadastrar o aluno:</strong>
-                <ul class="mb-0 mt-2">
+                <ul class="mb-0 mt-2 ps-3">
                     <?php foreach ($erros as $erro): ?>
                         <li><?= e($erro) ?></li>
                     <?php endforeach; ?>
                 </ul>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
             </div>
         <?php endif; ?>
 
+        <!-- FORMULÁRIO -->
         <div class="dashboard-panel">
 
-            <div class="dashboard-panel-header">
+            <div class="dashboard-panel-header d-flex flex-row justify-content-between align-items-center">
                 <div>
-                    <h5 class="mb-1">Dados do aluno</h5>
+                    <h5 class="mb-0">Dados do aluno</h5>
                     <small class="text-muted">
-                        Informações pessoais e acadêmicas
+                        Campos marcados com <span class="text-danger">*</span> são obrigatórios
                     </small>
                 </div>
             </div>
 
-            <div class="p-4">
+            <div class="p-3 p-md-4">
 
                 <form method="POST" action="">
 
@@ -388,16 +392,17 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                         value="<?= e($_SESSION['csrf_token']) ?>"
                     >
 
-                    <h6 class="form-section-title">
+                    <!-- SEÇÃO: DADOS PESSOAIS -->
+                    <h6 class="form-section-title fw-semibold text-primary border-bottom pb-2 mb-3">
                         <i class="bi bi-person me-2"></i>
                         Dados pessoais
                     </h6>
 
                     <div class="row g-3 mb-4">
 
-                        <div class="col-md-8">
-                            <label for="nome" class="form-label">
-                                Nome completo
+                        <div class="col-12 col-md-8">
+                            <label for="nome" class="form-label small fw-semibold">
+                                Nome completo <span class="text-danger">*</span>
                             </label>
 
                             <input
@@ -412,9 +417,9 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-4">
-                            <label for="data_nascimento" class="form-label">
-                                Data de nascimento
+                        <div class="col-12 col-md-4">
+                            <label for="data_nascimento" class="form-label small fw-semibold">
+                                Data de nascimento <span class="text-danger">*</span>
                             </label>
 
                             <input
@@ -428,22 +433,23 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-4">
-                            <label for="cpf" class="form-label">CPF</label>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <label for="cpf" class="form-label small fw-semibold">CPF</label>
 
                             <input
                                 type="text"
                                 id="cpf"
                                 name="cpf"
                                 class="form-control"
+                                inputmode="numeric"
                                 maxlength="14"
                                 placeholder="000.000.000-00"
                                 value="<?= e($valores['cpf']) ?>"
                             >
                         </div>
 
-                        <div class="col-md-4">
-                            <label for="rg" class="form-label">RG</label>
+                        <div class="col-6 col-sm-6 col-md-4">
+                            <label for="rg" class="form-label small fw-semibold">RG</label>
 
                             <input
                                 type="text"
@@ -456,8 +462,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-4">
-                            <label for="sexo" class="form-label">Sexo</label>
+                        <div class="col-6 col-sm-12 col-md-4">
+                            <label for="sexo" class="form-label small fw-semibold">Sexo</label>
 
                             <select id="sexo" name="sexo" class="form-select">
                                 <option value="">Não informado</option>
@@ -474,15 +480,16 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                     </div>
 
-                    <h6 class="form-section-title">
+                    <!-- SEÇÃO: CONTATO -->
+                    <h6 class="form-section-title fw-semibold text-primary border-bottom pb-2 mb-3">
                         <i class="bi bi-telephone me-2"></i>
                         Contato
                     </h6>
 
                     <div class="row g-3 mb-4">
 
-                        <div class="col-md-6">
-                            <label for="email" class="form-label">E-mail</label>
+                        <div class="col-12 col-md-7">
+                            <label for="email" class="form-label small fw-semibold">E-mail</label>
 
                             <input
                                 type="email"
@@ -495,16 +502,17 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-6">
-                            <label for="telefone" class="form-label">
-                                Telefone
+                        <div class="col-12 col-md-5">
+                            <label for="telefone" class="form-label small fw-semibold">
+                                Telefone / WhatsApp
                             </label>
 
                             <input
-                                type="text"
+                                type="tel"
                                 id="telefone"
                                 name="telefone"
                                 class="form-control"
+                                inputmode="tel"
                                 maxlength="25"
                                 placeholder="(00) 00000-0000"
                                 value="<?= e($valores['telefone']) ?>"
@@ -513,29 +521,31 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                     </div>
 
-                    <h6 class="form-section-title">
+                    <!-- SEÇÃO: ENDEREÇO -->
+                    <h6 class="form-section-title fw-semibold text-primary border-bottom pb-2 mb-3">
                         <i class="bi bi-geo-alt me-2"></i>
                         Endereço
                     </h6>
 
                     <div class="row g-3 mb-4">
 
-                        <div class="col-md-3">
-                            <label for="cep" class="form-label">CEP</label>
+                        <div class="col-12 col-sm-4 col-md-3">
+                            <label for="cep" class="form-label small fw-semibold">CEP</label>
 
                             <input
                                 type="text"
                                 id="cep"
                                 name="cep"
                                 class="form-control"
+                                inputmode="numeric"
                                 maxlength="9"
                                 placeholder="00000-000"
                                 value="<?= e($valores['cep']) ?>"
                             >
                         </div>
 
-                        <div class="col-md-7">
-                            <label for="logradouro" class="form-label">
+                        <div class="col-8 col-sm-8 col-md-7">
+                            <label for="logradouro" class="form-label small fw-semibold">
                                 Logradouro
                             </label>
 
@@ -550,8 +560,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-2">
-                            <label for="numero" class="form-label">
+                        <div class="col-4 col-sm-4 col-md-2">
+                            <label for="numero" class="form-label small fw-semibold">
                                 Número
                             </label>
 
@@ -561,12 +571,13 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                 name="numero"
                                 class="form-control"
                                 maxlength="20"
+                                placeholder="Nº"
                                 value="<?= e($valores['numero']) ?>"
                             >
                         </div>
 
-                        <div class="col-md-5">
-                            <label for="bairro" class="form-label">
+                        <div class="col-12 col-sm-8 col-md-5">
+                            <label for="bairro" class="form-label small fw-semibold">
                                 Bairro
                             </label>
 
@@ -580,8 +591,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-5">
-                            <label for="cidade" class="form-label">
+                        <div class="col-8 col-sm-8 col-md-5">
+                            <label for="cidade" class="form-label small fw-semibold">
                                 Cidade
                             </label>
 
@@ -595,8 +606,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                             >
                         </div>
 
-                        <div class="col-md-2">
-                            <label for="estado" class="form-label">UF</label>
+                        <div class="col-4 col-sm-4 col-md-2">
+                            <label for="estado" class="form-label small fw-semibold">UF</label>
 
                             <select id="estado" name="estado" class="form-select">
                                 <option value="">UF</option>
@@ -623,15 +634,16 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                     </div>
 
-                    <h6 class="form-section-title">
+                    <!-- SEÇÃO: DADOS ACADÊMICOS -->
+                    <h6 class="form-section-title fw-semibold text-primary border-bottom pb-2 mb-3">
                         <i class="bi bi-mortarboard me-2"></i>
                         Dados acadêmicos
                     </h6>
 
                     <div class="row g-3 mb-4">
 
-                        <div class="col-md-6">
-                            <label for="turma" class="form-label">Turma</label>
+                        <div class="col-12 col-md-6">
+                            <label for="turma" class="form-label small fw-semibold">Turma</label>
 
                             <select
                                 id="turma"
@@ -645,20 +657,20 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                         value="<?= (int) $turma['id'] ?>"
                                         <?= $valores['turma'] === (string) $turma['id'] ? 'selected' : '' ?>
                                     >
-                                        <?= e($turma['nome']) ?>
+                                        <?= e($turma['nome']) ?> (<?= e($turma['ano_letivo']) ?>)
                                     </option>
                                 <?php endforeach; ?>
                             </select>
 
                             <?php if (empty($turmas)): ?>
-                                <small class="text-muted">
+                                <small class="text-muted d-block mt-1">
                                     Nenhuma turma ativa cadastrada no banco.
                                 </small>
                             <?php endif; ?>
                         </div>
 
-                        <div class="col-md-6">
-                            <label for="status" class="form-label">Status</label>
+                        <div class="col-12 col-md-6">
+                            <label for="status" class="form-label small fw-semibold">Status</label>
 
                             <select
                                 id="status"
@@ -681,7 +693,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
                     </div>
 
-                    <div class="form-actions">
+                    <!-- AÇÕES DO FORMULÁRIO -->
+                    <div class="form-actions d-flex justify-content-end gap-2 pt-3 border-top">
                         <a
                             href="<?= BASE_URL ?>/alunos/index.php"
                             class="btn btn-outline-secondary"
@@ -690,7 +703,7 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                         </a>
 
                         <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-check-lg me-2"></i>
+                            <i class="bi bi-check-lg me-1"></i>
                             Cadastrar aluno
                         </button>
                     </div>
@@ -702,5 +715,47 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
 
     </div>
 </main>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const cpfInput = document.getElementById('cpf');
+    const telInput = document.getElementById('telefone');
+    const cepInput = document.getElementById('cep');
+
+    if (cpfInput) {
+        cpfInput.addEventListener('input', function () {
+            let v = this.value.replace(/\D/g, '').slice(0, 11);
+            v = v.replace(/(\d{3})(\d)/, '$1.$2');
+            v = v.replace(/(\d{3})(\d)/, '$1.$2');
+            v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+            this.value = v;
+        });
+    }
+
+    if (telInput) {
+        telInput.addEventListener('input', function () {
+            let v = this.value.replace(/\D/g, '').slice(0, 11);
+            if (v.length > 10) {
+                v = v.replace(/^(\d{2})(\d{5})(\d{4}).*/, '($1) $2-$3');
+            } else if (v.length > 6) {
+                v = v.replace(/^(\d{2})(\d{4})(\d{0,4}).*/, '($1) $2-$3');
+            } else if (v.length > 2) {
+                v = v.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
+            } else if (v.length > 0) {
+                v = v.replace(/^(\d*)/, '($1');
+            }
+            this.value = v;
+        });
+    }
+
+    if (cepInput) {
+        cepInput.addEventListener('input', function () {
+            let v = this.value.replace(/\D/g, '').slice(0, 8);
+            v = v.replace(/^(\d{5})(\d)/, '$1-$2');
+            this.value = v;
+        });
+    }
+});
+</script>
 
 <?php include __DIR__ . '/../../views/layouts/footer.php'; ?>

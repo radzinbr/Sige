@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../config/database.php';
 
 $currentPage = "inicio";
+$isAdmin = (($_SESSION['usuario_perfil'] ?? '') === 'admin');
 
 function e($valor): string
 {
@@ -100,16 +101,16 @@ include __DIR__ . '/../views/layouts/sidebar.php';
 ?>
 
 <main class="content">
-    <div class="container-fluid">
+    <div class="container-fluid px-0">
 
         <!-- Cabeçalho -->
-        <div class="dashboard-header mb-4 d-flex justify-content-between align-items-center">
+        <div class="dashboard-header mb-3 mb-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
-                <h1 class="fw-bold mb-1">Dashboard</h1>
-                <p class="text-muted mb-0">Visão geral do sistema escolar.</p>
+                <h1 class="h3 fw-bold mb-1">Dashboard</h1>
+                <p class="text-muted small mb-0">Visão geral do sistema escolar.</p>
             </div>
             <div>
-                <span class="text-muted">
+                <span class="badge bg-white text-secondary border fw-normal px-3 py-2">
                     <i class="bi bi-calendar3 me-1"></i>
                     <?= date('d/m/Y') ?>
                 </span>
@@ -118,73 +119,73 @@ include __DIR__ . '/../views/layouts/sidebar.php';
 
         <?php if ($erroBanco): ?>
             <div class="alert alert-warning">
-                <i class="bi bi-exclamation-triangle me-1"></i> <?= $erroBanco ?>
+                <i class="bi bi-exclamation-triangle me-1"></i> <?= e($erroBanco) ?>
             </div>
         <?php endif; ?>
 
-        <!-- Cards de informações -->
-        <div class="row g-4 mb-4">
-            <div class="col-md-6 col-xl-3">
-                <div class="dashboard-card">
-                    <div class="dashboard-card-icon bg-primary text-white p-3 rounded">
-                        <i class="bi bi-people-fill fs-4"></i>
+        <!-- Cards de informações (2x2 no celular, 4 colunas no desktop) -->
+        <div class="row g-3 g-md-4 mb-4">
+            <div class="col-6 col-xl-3">
+                <div class="dashboard-card h-100 flex-column flex-sm-row align-items-start align-items-sm-center">
+                    <div class="dashboard-card-icon bg-primary text-white rounded-3 mb-2 mb-sm-0">
+                        <i class="bi bi-people-fill fs-5"></i>
                     </div>
-                    <div class="ms-3">
-                        <span class="dashboard-card-title d-block text-secondary">Alunos</span>
+                    <div class="ms-sm-3">
+                        <span class="dashboard-card-title d-block text-secondary small">Alunos</span>
                         <h3 class="dashboard-card-value mb-0"><?= (int) $totalAlunos ?></h3>
-                        <small class="text-muted">Ativos no sistema</small>
+                        <small class="text-muted d-none d-sm-inline">Ativos no sistema</small>
                     </div>
                 </div>
             </div>
 
-            <div class="col-md-6 col-xl-3">
-                <div class="dashboard-card">
-                    <div class="dashboard-card-icon bg-success text-white p-3 rounded">
-                        <i class="bi bi-person-badge fs-4"></i>
+            <div class="col-6 col-xl-3">
+                <div class="dashboard-card h-100 flex-column flex-sm-row align-items-start align-items-sm-center">
+                    <div class="dashboard-card-icon bg-success text-white rounded-3 mb-2 mb-sm-0">
+                        <i class="bi bi-person-badge fs-5"></i>
                     </div>
-                    <div class="ms-3">
-                        <span class="dashboard-card-title d-block text-secondary">Professores</span>
+                    <div class="ms-sm-3">
+                        <span class="dashboard-card-title d-block text-secondary small">Professores</span>
                         <h3 class="dashboard-card-value mb-0"><?= (int) $totalProfessores ?></h3>
-                        <small class="text-muted">Ativos no sistema</small>
+                        <small class="text-muted d-none d-sm-inline">Ativos no sistema</small>
                     </div>
                 </div>
             </div>
 
-            <div class="col-md-6 col-xl-3">
-                <div class="dashboard-card">
-                    <div class="dashboard-card-icon bg-warning text-dark p-3 rounded">
-                        <i class="bi bi-building fs-4"></i>
+            <div class="col-6 col-xl-3">
+                <div class="dashboard-card h-100 flex-column flex-sm-row align-items-start align-items-sm-center">
+                    <div class="dashboard-card-icon bg-warning text-dark rounded-3 mb-2 mb-sm-0">
+                        <i class="bi bi-building fs-5"></i>
                     </div>
-                    <div class="ms-3">
-                        <span class="dashboard-card-title d-block text-secondary">Turmas</span>
+                    <div class="ms-sm-3">
+                        <span class="dashboard-card-title d-block text-secondary small">Turmas</span>
                         <h3 class="dashboard-card-value mb-0"><?= (int) $totalTurmas ?></h3>
-                        <small class="text-muted">Em andamento</small>
+                        <small class="text-muted d-none d-sm-inline">Em andamento</small>
                     </div>
                 </div>
             </div>
 
-            <div class="col-md-6 col-xl-3">
-                <div class="dashboard-card">
-                    <div class="dashboard-card-icon bg-danger text-white p-3 rounded">
-                        <i class="bi bi-book fs-4"></i>
+            <div class="col-6 col-xl-3">
+                <div class="dashboard-card h-100 flex-column flex-sm-row align-items-start align-items-sm-center">
+                    <div class="dashboard-card-icon bg-danger text-white rounded-3 mb-2 mb-sm-0">
+                        <i class="bi bi-book fs-5"></i>
                     </div>
-                    <div class="ms-3">
-                        <span class="dashboard-card-title d-block text-secondary">Disciplinas</span>
+                    <div class="ms-sm-3">
+                        <span class="dashboard-card-title d-block text-secondary small">Disciplinas</span>
                         <h3 class="dashboard-card-value mb-0"><?= (int) $totalDisciplinas ?></h3>
-                        <small class="text-muted">Cadastradas</small>
+                        <small class="text-muted d-none d-sm-inline">Cadastradas</small>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Seção do Gráfico e Ações Rápidas Lado a Lado -->
-        <div class="row g-4 mb-4">
+        <!-- Seção do Gráfico e Ações Rápidas -->
+        <div class="row g-3 g-md-4 mb-4">
             <!-- Gráfico de Coluna de Frequência -->
             <div class="col-lg-8">
                 <div class="dashboard-panel h-100">
-                    <div class="dashboard-panel-header d-flex justify-content-between align-items-center">
+                    <div class="dashboard-panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
-                            <h5 class="mb-1">Frequência dos alunos</h5>
+                            <h5 class="mb-0">Frequência dos alunos</h5>
                             <small class="text-muted">Visão geral consolidada das chamadas</small>
                         </div>
                         <a href="<?= BASE_URL ?>/presencas/index.php" class="btn btn-sm btn-outline-primary">
@@ -192,8 +193,8 @@ include __DIR__ . '/../views/layouts/sidebar.php';
                         </a>
                     </div>
 
-                    <div class="p-4">
-                        <div style="position: relative; height: 280px; width: 100%;">
+                    <div class="p-3 p-md-4">
+                        <div class="chart-wrapper">
                             <canvas id="graficoFrequenciaColuna"></canvas>
                         </div>
                     </div>
@@ -204,32 +205,35 @@ include __DIR__ . '/../views/layouts/sidebar.php';
             <div class="col-lg-4">
                 <div class="dashboard-panel h-100">
                     <div class="dashboard-panel-header">
-                        <h5 class="mb-1">Ações rápidas</h5>
+                        <h5 class="mb-0">Ações rápidas</h5>
                         <small class="text-muted">Atalhos para o seu trabalho</small>
                     </div>
                     <div class="list-group list-group-flush">
-                        <a href="<?= BASE_URL ?>/alunos/cadastrar.php"
-                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
-                            <div><i class="bi bi-person-plus text-primary me-2"></i> Cadastrar aluno</div>
-                            <i class="bi bi-chevron-right small text-muted"></i>
-                        </a>
-                        <a href="<?= BASE_URL ?>/professores/cadastrar.php"
-                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
-                            <div><i class="bi bi-person-badge text-success me-2"></i> Cadastrar professor</div>
-                            <i class="bi bi-chevron-right small text-muted"></i>
-                        </a>
-                        <a href="<?= BASE_URL ?>/turmas/cadastrar.php"
-                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
-                            <div><i class="bi bi-building-add text-warning me-2"></i> Criar turma</div>
-                            <i class="bi bi-chevron-right small text-muted"></i>
-                        </a>
+                        <?php if ($isAdmin): ?>
+                            <a href="<?= BASE_URL ?>/alunos/cadastrar.php"
+                                class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 px-3">
+                                <div><i class="bi bi-person-plus text-primary me-2"></i> Cadastrar aluno</div>
+                                <i class="bi bi-chevron-right small text-muted"></i>
+                            </a>
+                            <a href="<?= BASE_URL ?>/professores/cadastrar.php"
+                                class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 px-3">
+                                <div><i class="bi bi-person-badge text-success me-2"></i> Cadastrar professor</div>
+                                <i class="bi bi-chevron-right small text-muted"></i>
+                            </a>
+                            <a href="<?= BASE_URL ?>/turmas/cadastrar.php"
+                                class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 px-3">
+                                <div><i class="bi bi-building-add text-warning me-2"></i> Criar turma</div>
+                                <i class="bi bi-chevron-right small text-muted"></i>
+                            </a>
+                        <?php endif; ?>
+
                         <a href="<?= BASE_URL ?>/chamadas/cadastrar.php"
-                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
+                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 px-3">
                             <div><i class="bi bi-calendar-check text-info me-2"></i> Fazer chamada</div>
                             <i class="bi bi-chevron-right small text-muted"></i>
                         </a>
                         <a href="<?= BASE_URL ?>/avaliacoes/index.php"
-                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
+                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 px-3">
                             <div><i class="bi bi-journal-check text-danger me-2"></i> Lançar notas</div>
                             <i class="bi bi-chevron-right small text-muted"></i>
                         </a>
@@ -242,59 +246,119 @@ include __DIR__ . '/../views/layouts/sidebar.php';
         <div class="row">
             <div class="col-12">
                 <div class="dashboard-panel">
-                    <div class="dashboard-panel-header d-flex justify-content-between align-items-center">
+                    <div class="dashboard-panel-header d-flex flex-row justify-content-between align-items-center gap-2">
                         <div>
-                            <h5 class="mb-1">Chamadas recentes</h5>
+                            <h5 class="mb-0">Chamadas recentes</h5>
                             <small class="text-muted">Últimos diários preenchidos</small>
                         </div>
-                        <a href="<?= BASE_URL ?>/chamadas/index.php" class="btn btn-sm btn-outline-primary">
+                        <a href="<?= BASE_URL ?>/chamadas/index.php" class="btn btn-sm btn-outline-primary flex-shrink-0">
                             Ver todas
                         </a>
                     </div>
 
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Data</th>
-                                    <th>Turma</th>
-                                    <th>Disciplina</th>
-                                    <th>Professor</th>
-                                    <th class="text-center">Presenças</th>
-                                    <th class="text-center">Faltas</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (empty($chamadasRecentes)): ?>
+                    <?php if (empty($chamadasRecentes)): ?>
+
+                        <div class="text-center py-5 px-3">
+                            <i class="bi bi-calendar-x fs-1 text-secondary"></i>
+                            <h6 class="mt-3 mb-1">Nenhuma chamada registrada</h6>
+                            <p class="text-muted small mb-3">
+                                Ainda não existem diários preenchidos no sistema.
+                            </p>
+                            <a href="<?= BASE_URL ?>/chamadas/cadastrar.php" class="btn btn-primary btn-sm">
+                                <i class="bi bi-calendar-check me-1"></i> Fazer primeira chamada
+                            </a>
+                        </div>
+
+                    <?php else: ?>
+
+                        <!-- VISUALIZAÇÃO MOBILE: Cartões empilhados (< 768px) -->
+                        <div class="d-md-none">
+                            <?php foreach ($chamadasRecentes as $chamada): ?>
+                                <?php
+                                $presentes = (int) $chamada['total_presentes'];
+                                $faltas = (int) $chamada['total_faltas'];
+                                ?>
+                                <div class="p-3 border-bottom">
+                                    <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                                        <div class="overflow-hidden">
+                                            <div class="fw-semibold text-dark text-truncate">
+                                                <?= e($chamada['disciplina_nome']) ?>
+                                            </div>
+                                            <small class="text-muted d-block text-truncate">
+                                                <i class="bi bi-building me-1"></i><?= e($chamada['turma_nome']) ?>
+                                            </small>
+                                        </div>
+
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle flex-shrink-0">
+                                            <i class="bi bi-calendar3 me-1"></i><?= date('d/m/Y', strtotime($chamada['data_aula'])) ?>
+                                        </span>
+                                    </div>
+
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-1">
+                                        <small class="text-secondary text-truncate">
+                                            <i class="bi bi-person me-1"></i>
+                                            <?= $chamada['professor_nome'] ? e($chamada['professor_nome']) : 'Não atribuído' ?>
+                                        </small>
+
+                                        <div class="d-inline-flex gap-2 flex-shrink-0">
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                                <i class="bi bi-check-circle me-1"></i><?= $presentes ?> <?= $presentes === 1 ? 'presente' : 'presentes' ?>
+                                            </span>
+
+                                            <span class="badge <?= $faltas > 0 ? 'bg-danger-subtle text-danger border border-danger-subtle' : 'bg-light text-secondary border' ?>">
+                                                <i class="bi bi-x-circle me-1"></i><?= $faltas ?> <?= $faltas === 1 ? 'falta' : 'faltas' ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <!-- VISUALIZAÇÃO TABLET E DESKTOP: Tabela completa (>= 768px) -->
+                        <div class="table-responsive d-none d-md-block">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
                                     <tr>
-                                        <td colspan="6" class="text-center py-5">
-                                            <i class="bi bi-calendar-x fs-3 text-muted"></i>
-                                            <p class="text-muted mt-2 mb-0">Nenhuma chamada registrada no sistema ainda.</p>
-                                        </td>
+                                        <th>Data</th>
+                                        <th>Turma</th>
+                                        <th>Disciplina</th>
+                                        <th>Professor</th>
+                                        <th class="text-center">Presenças</th>
+                                        <th class="text-center">Faltas</th>
                                     </tr>
-                                <?php else: ?>
+                                </thead>
+                                <tbody>
                                     <?php foreach ($chamadasRecentes as $chamada): ?>
+                                        <?php
+                                        $presentes = (int) $chamada['total_presentes'];
+                                        $faltas = (int) $chamada['total_faltas'];
+                                        ?>
                                         <tr>
                                             <td class="fw-semibold text-primary">
                                                 <?= date('d/m/Y', strtotime($chamada['data_aula'])) ?>
                                             </td>
-                                            <td><?= e($chamada['turma_nome']) ?></td>
+                                            <td class="fw-medium"><?= e($chamada['turma_nome']) ?></td>
                                             <td><?= e($chamada['disciplina_nome']) ?></td>
                                             <td class="text-secondary">
-                                                <?= $chamada['professor_nome'] ? e($chamada['professor_nome']) : 'Não atribuído' ?>
+                                                <?= $chamada['professor_nome'] ? e($chamada['professor_nome']) : '<span class="text-muted fst-italic">Não atribuído</span>' ?>
                                             </td>
-                                            <td class="text-center text-success fw-bold">
-                                                <?= (int) $chamada['total_presentes'] ?>
+                                            <td class="text-center">
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                                    <?= $presentes ?>
+                                                </span>
                                             </td>
-                                            <td class="text-center <?= (int) $chamada['total_faltas'] > 0 ? 'text-danger fw-bold' : 'text-secondary' ?>">
-                                                <?= (int) $chamada['total_faltas'] ?>
+                                            <td class="text-center">
+                                                <span class="badge <?= $faltas > 0 ? 'bg-danger-subtle text-danger border border-danger-subtle' : 'bg-light text-secondary border' ?> px-2 py-1">
+                                                    <?= $faltas ?>
+                                                </span>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                                </tbody>
+                            </table>
+                        </div>
+
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -323,10 +387,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     <?= $dadosFrequencia['justificada'] ?>
                 ],
                 backgroundColor: [
-                    'rgba(25, 135, 84, 0.75)',   // Success (Verde)
-                    'rgba(220, 53, 69, 0.75)',    // Danger (Vermelho)
-                    'rgba(255, 193, 7, 0.75)',    // Warning (Amarelo)
-                    'rgba(13, 110, 253, 0.75)'    // Primary (Azul)
+                    'rgba(25, 135, 84, 0.75)',
+                    'rgba(220, 53, 69, 0.75)',
+                    'rgba(255, 193, 7, 0.75)',
+                    'rgba(13, 110, 253, 0.75)'
                 ],
                 borderColor: [
                     'rgb(25, 135, 84)',
@@ -335,7 +399,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     'rgb(13, 110, 253)'
                 ],
                 borderWidth: 1,
-                borderRadius: 4
+                borderRadius: 6,
+                maxBarThickness: 56
             }]
         },
         options: {
@@ -354,8 +419,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 x: {
                     grid: {
                         display: false
+                    },
+                    ticks: {
+                        font: {
+                            size: 12
+                        }
                     }
-                }
+                } 
             },
             plugins: {
                 legend: {

@@ -6,15 +6,16 @@ require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/auth.php';
 
+exigirAdmin();
+
 $currentPage = 'turmas';
 
-function e($valor): string
-{
-    return htmlspecialchars((string) ($valor ?? ''), ENT_QUOTES, 'UTF-8');
-}
+$turmas = [];
+$anos = [];
+$erro = null;
 
-$busca = trim($_GET['busca'] ?? ''); 
-$ano = trim($_GET['ano'] ?? '');
+$busca = trim($_GET['busca'] ?? '');
+$ano = filter_input(INPUT_GET, 'ano', FILTER_VALIDATE_INT);
 $status = trim($_GET['status'] ?? '');
 
 $statusPermitidos = ['ativa', 'inativa', 'concluida'];
@@ -22,15 +23,18 @@ if (!in_array($status, $statusPermitidos, true)) {
     $status = '';
 }
 
-$turmas = [];
-$anos = [];
-$erro = null;
+if (!$ano || $ano <= 0) {
+    $ano = null;
+}
+
+$qtdFiltrosExtras = ($ano !== null ? 1 : 0) + ($status !== '' ? 1 : 0);
+$temFiltroAtivo = ($busca !== '' || $qtdFiltrosExtras > 0);
 
 try {
     $database = new Database();
     $pdo = $database->connect();
 
-    // Buscar os anos letivos disponíveis.
+    // 1. Buscar os anos letivos disponíveis para o filtro
     $stmtAnos = $pdo->query("
         SELECT DISTINCT ano_letivo
         FROM turmas
@@ -39,8 +43,7 @@ try {
     ");
     $anos = $stmtAnos->fetchAll(PDO::FETCH_COLUMN);
 
-    // Montar a consulta de turmas incluindo os professores atribuídos
-    // CORREÇÃO: Adicionado LEFT JOIN alunos a e "AND a.excluido_em IS NULL" no COUNT
+    // 2. Montar a consulta de turmas com contagem de alunos ativos e professores atribuídos
     $sql = "
         SELECT
             t.id,
@@ -58,16 +61,16 @@ try {
                 END
             ) AS total_alunos,
             (
-                SELECT GROUP_CONCAT(DISTINCT p.nome_completo SEPARATOR ', ')
+                SELECT GROUP_CONCAT(DISTINCT p.nome_completo ORDER BY p.nome_completo ASC SEPARATOR ', ')
                 FROM disciplinas_turmas dt
-                INNER JOIN professores p ON p.id = dt.professor_id
+                INNER JOIN professores p ON p.id = dt.professor_id AND p.excluido_em IS NULL
                 WHERE dt.turma_id = t.id
             ) AS professores_atribuidos
         FROM turmas t
-       LEFT JOIN matriculas m
-    ON m.turma_id = t.id
-LEFT JOIN alunos a
-    ON a.id = m.aluno_id
+        LEFT JOIN matriculas m
+            ON m.turma_id = t.id
+        LEFT JOIN alunos a
+            ON a.id = m.aluno_id
         WHERE t.excluido_em IS NULL
     ";
 
@@ -86,9 +89,9 @@ LEFT JOIN alunos a
         $parametros['busca_sala'] = $termoBusca;
     }
 
-    if ($ano !== '' && ctype_digit($ano)) {
+    if ($ano !== null) {
         $sql .= " AND t.ano_letivo = :ano";
-        $parametros['ano'] = (int) $ano;
+        $parametros['ano'] = $ano;
     }
 
     if ($status !== '') {
@@ -114,208 +117,446 @@ LEFT JOIN alunos a
     $turmas = $stmt->fetchAll();
 
 } catch (Throwable $e) {
-    $erro = 'Erro do banco: ' . $e->getMessage();
+    $erro = 'Não foi possível carregar as turmas. Verifique a conexão e a estrutura do banco de dados.';
+}
+
+function e($valor): string
+{
+    return htmlspecialchars(
+        (string) ($valor ?? ''),
+        ENT_QUOTES,
+        'UTF-8'
+    );
+}
+
+function obterBadgeStatusTurma(string $status): array
+{
+    return match ($status) {
+        'ativa'     => ['classe' => 'text-bg-success',   'texto' => 'Ativa'],
+        'concluida' => ['classe' => 'text-bg-info',      'texto' => 'Concluída'],
+        default     => ['classe' => 'text-bg-secondary', 'texto' => 'Inativa'],
+    };
+}
+
+function formatarTurno(string $turno): string
+{
+    return match ($turno) {
+        'manha'    => 'Manhã',
+        'tarde'    => 'Tarde',
+        'noite'    => 'Noite',
+        'integral' => 'Integral',
+        default    => ucfirst($turno),
+    };
 }
 
 include __DIR__ . '/../../views/layouts/header.php';
-include __DIR__ . '/../../views/layouts/sidebar.php'; 
+include __DIR__ . '/../../views/layouts/sidebar.php';
 ?>
 
 <main class="content">
-    <div class="container-fluid">
+    <div class="container-fluid px-0">
 
         <!-- CABEÇALHO -->
-        <div class="page-header mb-4">
+        <div class="page-header mb-3 mb-md-4">
             <div>
-                <h1 class="fw-bold mb-1">Turmas</h1>
-                <p class="text-muted mb-0">
+                <h1 class="h3 fw-bold mb-1">Turmas</h1>
+                <p class="text-muted small mb-0">
                     Gerencie as turmas cadastradas no sistema.
                 </p>
             </div>
 
-            <a href="<?= BASE_URL ?>/turmas/cadastrar.php" class="btn btn-primary">
-                <i class="bi bi-plus-lg me-1"></i>
+            <a
+                href="<?= BASE_URL ?>/turmas/cadastrar.php"
+                class="btn btn-primary"
+            >
+                <i class="bi bi-plus-lg me-2"></i>
                 Nova turma
             </a>
         </div>
 
         <!-- MENSAGENS -->
         <?php if (isset($_GET['sucesso'])): ?>
-            <?php if ($_GET['sucesso'] === 'cadastrada'): ?>
-                <div class="alert alert-success alert-dismissible fade show" role="alert">
-                    Turma cadastrada com sucesso!
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            <?php elseif ($_GET['sucesso'] === 'atualizada'): ?>
-                <div class="alert alert-success alert-dismissible fade show" role="alert">
-                    Turma atualizada com sucesso!
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            <?php elseif ($_GET['sucesso'] === 'excluida'): ?>
-                <div class="alert alert-success alert-dismissible fade show" role="alert">
-                    Turma excluída com sucesso!
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            <?php
+            $mensagensSucesso = [
+                'cadastrada' => 'Turma cadastrada com sucesso.',
+                'atualizada' => 'Turma atualizada com sucesso.',
+                'excluida'   => 'Turma excluída com sucesso.'
+            ];
+            $msgSucesso = $mensagensSucesso[$_GET['sucesso']] ?? null;
+            ?>
+            <?php if ($msgSucesso): ?>
+                <div class="alert alert-success alert-dismissible fade show">
+                    <?= e($msgSucesso) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
                 </div>
             <?php endif; ?>
         <?php endif; ?>
 
+        <?php if (isset($_GET['erro'])): ?>
+            <div class="alert alert-danger alert-dismissible fade show">
+                <?php
+                $mensagens = [
+                    'id_invalido'     => 'O ID informado é inválido.',
+                    'nao_encontrada'  => 'Turma não encontrada.',
+                    'possui_vinculos' => 'Não foi possível excluir: a turma possui registros vinculados.',
+                    'banco'           => 'Ocorreu um erro ao acessar o banco de dados.'
+                ];
+
+                echo e($mensagens[$_GET['erro']] ?? 'Ocorreu um erro.');
+                ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+            </div>
+        <?php endif; ?>
+
         <?php if ($erro !== null): ?>
-            <div class="alert alert-danger" role="alert">
+            <div class="alert alert-danger">
                 <?= e($erro) ?>
             </div>
         <?php endif; ?>
 
-        <!-- FILTROS -->
-        <div class="dashboard-panel mb-4">
+        <!-- BUSCA E FILTROS RESPONSIVOS -->
+        <div class="dashboard-panel mb-3 mb-md-4">
             <div class="p-3">
-                <form method="GET" action="">
-                    <div class="row g-3">
+                <form method="GET" action="<?= BASE_URL ?>/turmas/index.php">
+                    <div class="row g-2 align-items-end">
 
-                        <div class="col-md-5">
-                            <label for="busca" class="form-label">
-                                Pesquisar
+                        <!-- Campo principal de busca + botão de filtros no mobile -->
+                        <div class="col-12 col-md-5">
+                            <label for="busca" class="form-label small fw-semibold mb-1 d-none d-md-block">
+                                Buscar turma
                             </label>
-                            <input
-                                type="search"
-                                name="busca"
-                                id="busca"
-                                class="form-control"
-                                placeholder="Nome, série ou sala"
-                                value="<?= e($busca) ?>"
-                            >
-                        </div>
 
-                        <div class="col-md-3">
-                            <label for="ano" class="form-label">
-                                Ano letivo
-                            </label>
-                            <select name="ano" id="ano" class="form-select">
-                                <option value="">Todos os anos</option>
-                                <?php foreach ($anos as $anoDisponivel): ?>
-                                    <option
-                                        value="<?= e($anoDisponivel) ?>"
-                                        <?= $ano === (string) $anoDisponivel ? 'selected' : '' ?>
+                            <div class="d-flex gap-2">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0">
+                                        <i class="bi bi-search text-secondary"></i>
+                                    </span>
+
+                                    <input
+                                        type="text"
+                                        id="busca"
+                                        name="busca"
+                                        class="form-control border-start-0 <?= $busca !== '' ? 'border-end-0' : '' ?>"
+                                        placeholder="Nome, série ou sala..."
+                                        value="<?= e($busca) ?>"
                                     >
-                                        <?= e($anoDisponivel) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+
+                                    <?php if ($busca !== ''): ?>
+                                        <a
+                                            href="<?= BASE_URL ?>/turmas/index.php?<?= http_build_query(array_filter(['ano' => $ano, 'status' => $status])) ?>"
+                                            class="input-group-text bg-white text-secondary text-decoration-none"
+                                            title="Limpar texto da busca"
+                                        >
+                                            <i class="bi bi-x-lg"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+
+                                <!-- Botão para abrir/fechar Ano letivo e Status no celular -->
+                                <button
+                                    type="button"
+                                    class="btn btn-outline-secondary d-md-none flex-shrink-0 position-relative px-3"
+                                    data-bs-toggle="collapse"
+                                    data-bs-target="#filtrosAvancadosTurmas"
+                                    aria-expanded="<?= $qtdFiltrosExtras > 0 ? 'true' : 'false' ?>"
+                                    aria-controls="filtrosAvancadosTurmas"
+                                    title="Filtros avançados"
+                                >
+                                    <i class="bi bi-sliders"></i>
+                                    <?php if ($qtdFiltrosExtras > 0): ?>
+                                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary">
+                                            <?= $qtdFiltrosExtras ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </button>
+                            </div>
                         </div>
 
-                        <div class="col-md-4">
-                            <label for="status" class="form-label">
-                                Status
-                            </label>
-                            <select name="status" id="status" class="form-select">
-                                <option value="">Todos</option>
-                                <option value="ativa" <?= $status === 'ativa' ? 'selected' : '' ?>>Ativa</option>
-                                <option value="inativa" <?= $status === 'inativa' ? 'selected' : '' ?>>Inativa</option>
-                                <option value="concluida" <?= $status === 'concluida' ? 'selected' : '' ?>>Concluída</option>
-                            </select>
+                        <!-- Filtros secundários: recolhíveis no celular, visíveis no tablet/desktop -->
+                        <div
+                            class="collapse <?= $qtdFiltrosExtras > 0 ? 'show' : '' ?> d-md-block col-12 col-md-7"
+                            id="filtrosAvancadosTurmas"
+                        >
+                            <div class="row g-2 align-items-end pt-1 pt-md-0">
+                                <div class="col-6 col-md-4">
+                                    <label for="ano" class="form-label small fw-semibold mb-1">
+                                        Ano letivo
+                                    </label>
+
+                                    <select
+                                        id="ano"
+                                        name="ano"
+                                        class="form-select"
+                                    >
+                                        <option value="">Todos</option>
+
+                                        <?php foreach ($anos as $anoDisponivel): ?>
+                                            <option
+                                                value="<?= (int) $anoDisponivel ?>"
+                                                <?= $ano === (int) $anoDisponivel ? 'selected' : '' ?>
+                                            >
+                                                <?= e($anoDisponivel) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+
+                                <div class="col-6 col-md-5">
+                                    <label for="status" class="form-label small fw-semibold mb-1">
+                                        Status
+                                    </label>
+
+                                    <select
+                                        id="status"
+                                        name="status"
+                                        class="form-select"
+                                    >
+                                        <option value="">Todos</option>
+                                        <option value="ativa" <?= $status === 'ativa' ? 'selected' : '' ?>>
+                                            Ativa
+                                        </option>
+                                        <option value="inativa" <?= $status === 'inativa' ? 'selected' : '' ?>>
+                                            Inativa
+                                        </option>
+                                        <option value="concluida" <?= $status === 'concluida' ? 'selected' : '' ?>>
+                                            Concluída
+                                        </option>
+                                    </select>
+                                </div>
+
+                                <div class="col-12 col-md-3 d-grid">
+                                    <button type="submit" class="btn btn-primary">
+                                        <i class="bi bi-search me-1"></i>
+                                        Buscar
+                                    </button>
+                                </div>
+                            </div>
                         </div>
 
                     </div>
 
-                    <div class="d-flex justify-content-end gap-2 mt-3">
-                        <a href="<?= BASE_URL ?>/turmas/index.php" class="btn btn-outline-secondary">
-                            Limpar filtros
-                        </a>
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-funnel me-1"></i>
-                            Filtrar
-                        </button>
-                    </div>
+                    <!-- Resumo dos filtros ativos -->
+                    <?php if ($temFiltroAtivo): ?>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-2 border-top">
+                            <div class="d-flex flex-wrap align-items-center gap-1 small">
+                                <span class="text-muted me-1">Filtros ativos:</span>
+
+                                <?php if ($busca !== ''): ?>
+                                    <span class="badge rounded-pill text-bg-light border fw-normal">
+                                        Busca: <strong><?= e($busca) ?></strong>
+                                    </span>
+                                <?php endif; ?>
+
+                                <?php if ($ano !== null): ?>
+                                    <span class="badge rounded-pill text-bg-light border fw-normal">
+                                        Ano: <strong><?= e($ano) ?></strong>
+                                    </span>
+                                <?php endif; ?>
+
+                                <?php if ($status !== ''): ?>
+                                    <?php $badgeFiltroStatus = obterBadgeStatusTurma($status); ?>
+                                    <span class="badge rounded-pill text-bg-light border fw-normal">
+                                        Status: <strong><?= e($badgeFiltroStatus['texto']) ?></strong>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
+
+                            <a
+                                href="<?= BASE_URL ?>/turmas/index.php"
+                                class="btn btn-link btn-sm text-decoration-none text-danger p-0"
+                            >
+                                <i class="bi bi-x-circle me-1"></i>Limpar tudo
+                            </a>
+                        </div>
+                    <?php endif; ?>
                 </form>
             </div>
         </div>
 
-        <!-- TABELA -->
+        <!-- LISTA DE TURMAS -->
         <div class="dashboard-panel">
 
-            <div class="dashboard-panel-header">
+            <div class="dashboard-panel-header d-flex flex-row justify-content-between align-items-center">
                 <div>
-                    <h5 class="mb-1">Turmas cadastradas</h5>
-                    <small class="text-muted">Lista de turmas do sistema</small>
+                    <h5 class="mb-0">Turmas cadastradas</h5>
+                    <small class="text-muted">
+                        <?= $temFiltroAtivo ? 'Resultado dos filtros aplicados' : 'Todos os registros ativos' ?>
+                    </small>
                 </div>
+
                 <span class="badge text-bg-secondary">
                     <?= count($turmas) ?>
-                    <?= count($turmas) === 1 ? 'resultado' : 'resultados' ?>
+                    <?= count($turmas) === 1 ? 'turma' : 'turmas' ?>
                 </span>
             </div>
 
-            <div class="table-responsive">
-                <table class="table align-middle mb-0">
+            <?php if ($erro !== null): ?>
 
-                    <thead>
-                        <tr>
-                            <th>Turma</th>
-                            <th>Ano letivo</th>
-                            <th>Turno</th>
-                            <th>Sala</th>
-                            <th>Professores</th>
-                            <th>Alunos</th>
-                            <th>Status</th>
-                            <th class="text-end">Ações</th>
-                        </tr>
-                    </thead>
+                <div class="text-center py-4 text-muted">
+                    Não foi possível carregar os dados.
+                </div>
 
-                    <tbody>
-                        <?php if ($erro !== null): ?>
-                            <tr>
-                                <td colspan="8" class="text-center py-4">
-                                    Não foi possível carregar os dados.
-                                </td>
-                            </tr>
-                        <?php elseif (empty($turmas)): ?>
-                            <tr>
-                                <td colspan="8">
-                                    <div class="empty-state text-center py-5">
-                                        <i class="bi bi-people fs-1 text-secondary"></i>
-                                        <h6 class="mt-3">Nenhuma turma encontrada</h6>
-                                        <p class="text-muted mb-3">
-                                            Cadastre uma turma ou altere os filtros da pesquisa.
-                                        </p>
-                                        <a href="<?= BASE_URL ?>/turmas/cadastrar.php" class="btn btn-primary btn-sm">
-                                            <i class="bi bi-plus-lg me-1"></i>
-                                            Cadastrar primeira turma
-                                        </a>
+            <?php elseif (empty($turmas)): ?>
+
+                <div class="empty-state text-center py-5 px-3">
+                    <i class="bi bi-building fs-1 text-secondary"></i>
+                    <h6 class="mt-3">Nenhuma turma encontrada</h6>
+                    <p class="text-muted mb-3">
+                        Não existem turmas para os filtros selecionados.
+                    </p>
+                    <a
+                        href="<?= BASE_URL ?>/turmas/cadastrar.php"
+                        class="btn btn-primary btn-sm"
+                    >
+                        <i class="bi bi-plus-lg me-1"></i>
+                        Nova turma
+                    </a>
+                </div>
+
+            <?php else: ?>
+
+                <!-- VISUALIZAÇÃO MOBILE: Cartões empilhados (< 768px) -->
+                <div class="d-md-none">
+                    <?php foreach ($turmas as $turma): ?>
+                        <?php
+                        $badge = obterBadgeStatusTurma($turma['status']);
+                        $turnoFormatado = formatarTurno($turma['turno']);
+                        ?>
+                        <div class="p-3 border-bottom">
+                            <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                    <div
+                                        class="rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0"
+                                        style="width: 38px; height: 38px;"
+                                    >
+                                        <i class="bi bi-building"></i>
                                     </div>
-                                </td>
+                                    <div class="overflow-hidden">
+                                        <div class="fw-semibold text-dark text-truncate">
+                                            <?= e($turma['nome']) ?>
+                                        </div>
+                                        <small class="text-muted d-block text-truncate">
+                                            <?= !empty($turma['serie']) ? e($turma['serie']) : 'Série não informada' ?>
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <span class="badge <?= $badge['classe'] ?> flex-shrink-0">
+                                    <?= e($badge['texto']) ?>
+                                </span>
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 text-muted small mb-3">
+                                <span class="badge bg-light text-dark border font-monospace fw-normal">
+                                    <i class="bi bi-calendar3 me-1 text-secondary"></i>
+                                    <?= e($turma['ano_letivo']) ?>
+                                </span>
+
+                                <span class="badge bg-light text-dark border fw-normal">
+                                    <i class="bi bi-clock me-1 text-secondary"></i>
+                                    <?= e($turnoFormatado) ?>
+                                </span>
+
+                                <?php if (!empty($turma['sala'])): ?>
+                                    <span class="badge bg-light text-dark border fw-normal">
+                                        <i class="bi bi-door-open me-1 text-secondary"></i>
+                                        Sala <?= e($turma['sala']) ?>
+                                    </span>
+                                <?php endif; ?>
+
+                                <span class="badge bg-light text-dark border fw-normal">
+                                    <i class="bi bi-people me-1 text-secondary"></i>
+                                    <?= (int) $turma['total_alunos'] ?><?= $turma['capacidade'] !== null ? ' / ' . (int) $turma['capacidade'] : '' ?> alunos
+                                </span>
+
+                                <?php if (!empty($turma['professores_atribuidos'])): ?>
+                                    <span class="badge bg-light text-dark border fw-normal text-truncate" style="max-width: 100%;">
+                                        <i class="bi bi-person-workspace me-1 text-secondary"></i>
+                                        <?= e($turma['professores_atribuidos']) ?>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
+
+                            <div class="d-flex gap-2">
+                                <a
+                                    href="<?= BASE_URL ?>/turmas/editar.php?id=<?= (int) $turma['id'] ?>"
+                                    class="btn btn-sm btn-outline-primary flex-grow-1"
+                                >
+                                    <i class="bi bi-pencil me-1"></i> Editar
+                                </a>
+
+                                <a
+                                    href="<?= BASE_URL ?>/turmas/excluir.php?id=<?= (int) $turma['id'] ?>"
+                                    class="btn btn-sm btn-outline-danger flex-grow-1"
+                                >
+                                    <i class="bi bi-trash me-1"></i> Excluir
+                                </a>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+
+                <!-- VISUALIZAÇÃO TABLET E DESKTOP: Tabela completa (>= 768px) -->
+                <div class="table-responsive d-none d-md-block">
+                    <table class="table table-hover align-middle mb-0">
+
+                        <thead class="table-light">
+                            <tr>
+                                <th>Turma</th>
+                                <th>Ano letivo</th>
+                                <th>Turno</th>
+                                <th class="d-none d-lg-table-cell">Sala</th>
+                                <th class="d-none d-lg-table-cell">Professores</th>
+                                <th>Alunos</th>
+                                <th>Status</th>
+                                <th class="text-end">Ações</th>
                             </tr>
-                        <?php else: ?>
+                        </thead>
+
+                        <tbody>
                             <?php foreach ($turmas as $turma): ?>
+                                <?php
+                                $badge = obterBadgeStatusTurma($turma['status']);
+                                $turnoFormatado = formatarTurno($turma['turno']);
+                                ?>
                                 <tr>
                                     <td>
-                                        <div class="fw-semibold text-primary"><?= e($turma['nome']) ?></div>
-                                        <?php if (!empty($turma['serie'])): ?>
-                                            <small class="text-muted"><?= e($turma['serie']) ?></small>
-                                        <?php endif; ?>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div
+                                                class="rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0"
+                                                style="width: 34px; height: 34px; font-size: 0.85rem;"
+                                            >
+                                                <i class="bi bi-building"></i>
+                                            </div>
+                                            <div>
+                                                <div class="fw-semibold text-dark"><?= e($turma['nome']) ?></div>
+                                                <?php if (!empty($turma['serie'])): ?>
+                                                    <small class="text-muted"><?= e($turma['serie']) ?></small>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
                                     </td>
 
                                     <td>
-                                        <span class="font-monospace text-secondary"><?= e($turma['ano_letivo']) ?></span>
+                                        <span class="badge bg-light text-secondary border font-monospace">
+                                            <?= e($turma['ano_letivo']) ?>
+                                        </span>
                                     </td>
 
-                                    <td>
-                                        <?php
-                                        $turnos = [
-                                            'manha' => 'Manhã',
-                                            'tarde' => 'Tarde',
-                                            'noite' => 'Noite',
-                                            'integral' => 'Integral'
-                                        ];
-                                        ?>
-                                        <?= e($turnos[$turma['turno']] ?? $turma['turno']) ?>
+                                    <td class="text-secondary">
+                                        <?= e($turnoFormatado) ?>
                                     </td>
 
-                                    <td><?= e($turma['sala'] ?: '—') ?></td>
+                                    <td class="d-none d-lg-table-cell text-secondary">
+                                        <?= e($turma['sala'] ?: '—') ?>
+                                    </td>
 
-                                    <td>
+                                    <td class="d-none d-lg-table-cell">
                                         <?php if (!empty($turma['professores_atribuidos'])): ?>
                                             <span class="small text-secondary" title="<?= e($turma['professores_atribuidos']) ?>">
-                                                <?php 
-                                                    $profs = $turma['professores_atribuidos'];
-                                                    echo mb_strlen($profs) > 25 ? e(mb_substr($profs, 0, 25)) . '...' : e($profs);
+                                                <?php
+                                                $profs = $turma['professores_atribuidos'];
+                                                echo mb_strlen($profs) > 28 ? e(mb_substr($profs, 0, 28)) . '...' : e($profs);
                                                 ?>
                                             </span>
                                         <?php else: ?>
@@ -324,7 +565,7 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                     </td>
 
                                     <td>
-                                        <?= (int) $turma['total_alunos'] ?>
+                                        <span class="fw-medium"><?= (int) $turma['total_alunos'] ?></span>
                                         <?php if ($turma['capacidade'] !== null): ?>
                                             <span class="text-secondary small">
                                                 / <?= (int) $turma['capacidade'] ?>
@@ -333,21 +574,8 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                     </td>
 
                                     <td>
-                                        <?php
-                                        $statusTurma = [
-                                            'ativa' => 'success',
-                                            'inativa' => 'secondary',
-                                            'concluida' => 'info'
-                                        ];
-                                        $cor = $statusTurma[$turma['status']] ?? 'secondary';
-                                        $nomesStatus = [
-                                            'ativa' => 'Ativa',
-                                            'inativa' => 'Inativa',
-                                            'concluida' => 'Concluída'
-                                        ];
-                                        ?>
-                                        <span class="badge text-bg-<?= e($cor) ?>">
-                                            <?= e($nomesStatus[$turma['status']] ?? $turma['status']) ?>
+                                        <span class="badge <?= $badge['classe'] ?>">
+                                            <?= e($badge['texto']) ?>
                                         </span>
                                     </td>
 
@@ -360,6 +588,7 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                             >
                                                 <i class="bi bi-pencil"></i>
                                             </a>
+
                                             <a
                                                 href="<?= BASE_URL ?>/turmas/excluir.php?id=<?= (int) $turma['id'] ?>"
                                                 class="btn btn-sm btn-outline-danger"
@@ -371,11 +600,12 @@ include __DIR__ . '/../../views/layouts/sidebar.php';
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
-                        <?php endif; ?>
-                    </tbody>
+                        </tbody>
 
-                </table>
-            </div>
+                    </table>
+                </div>
+
+            <?php endif; ?>
         </div>
 
     </div>

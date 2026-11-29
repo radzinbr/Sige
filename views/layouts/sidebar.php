@@ -2,6 +2,13 @@
 
 $currentPage = $currentPage ?? 'inicio';
 
+if (!function_exists('e')) {
+    function e($valor): string
+    {
+        return htmlspecialchars((string) ($valor ?? ''), ENT_QUOTES, 'UTF-8');
+    }
+}
+
 // Dados do usuário logado na sessão
 $nomeUsuario = $_SESSION['usuario_nome'] ?? 'Usuário';
 $perfilUsuario = $_SESSION['usuario_perfil'] ?? 'Convidado';
@@ -13,21 +20,68 @@ $inicialUsuario = mb_strtoupper(mb_substr($nomeUsuario, 0, 1, 'UTF-8'), 'UTF-8')
 
 ?>
 
-<aside class="sidebar">
+<!-- Barra superior para Tablets e Celulares (< 992px) -->
+<header class="mobile-topbar d-lg-none">
+    <button
+        type="button"
+        class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+        data-bs-toggle="offcanvas"
+        data-bs-target="#sidebarMenu"
+        aria-controls="sidebarMenu"
+        aria-label="Abrir menu"
+    >
+        <i class="bi bi-list fs-5"></i>
+        <span class="d-none d-sm-inline">Menu</span>
+    </button>
+
+    <a href="<?= BASE_URL ?>/index.php" class="d-flex align-items-center gap-2 text-decoration-none text-dark">
+        <span class="sidebar-logo mobile-logo">
+            <i class="bi bi-mortarboard-fill"></i>
+        </span>
+        <strong class="mb-0">SIGE</strong>
+    </a>
+
+    <a
+        href="<?= BASE_URL ?>/logout.php"
+        class="btn btn-sm btn-outline-danger border-0"
+        title="Sair do sistema"
+    >
+        <i class="bi bi-box-arrow-right fs-5"></i>
+    </a>
+</header>
+
+<!-- Sidebar fixa no Desktop (>= 992px) e Gaveta Offcanvas em Tablets/Celulares (< 992px) -->
+<aside
+    class="sidebar offcanvas-lg offcanvas-start"
+    data-bs-theme="dark"
+    tabindex="-1"
+    id="sidebarMenu"
+    aria-labelledby="sidebarMenuLabel"
+>
 
     <!-- Logo -->
-    <div class="sidebar-header">
-        <div class="sidebar-logo">
-            <i class="bi bi-mortarboard-fill"></i>
+    <div class="sidebar-header d-flex align-items-center justify-content-between">
+        <div class="d-flex align-items-center gap-2">
+            <div class="sidebar-logo">
+                <i class="bi bi-mortarboard-fill"></i>
+            </div>
+            <div>
+                <h5 id="sidebarMenuLabel" class="mb-0">SIGE</h5>
+                <small>Gestão acadêmica</small>
+            </div>
         </div>
-        <div>
-            <h5>SIGE</h5>
-            <small>Gestão acadêmica</small>
-        </div>
+
+        <button
+            type="button"
+            class="btn-close btn-close-white d-lg-none"
+            data-bs-dismiss="offcanvas"
+            data-bs-target="#sidebarMenu"
+            aria-label="Fechar menu"
+        ></button>
     </div>
 
     <!-- Menu -->
-    <nav class="sidebar-menu">
+    <nav class="sidebar-menu flex-grow-1 overflow-auto">
 
         <span class="menu-title">
             PRINCIPAL
@@ -143,22 +197,24 @@ $inicialUsuario = mb_strtoupper(mb_substr($nomeUsuario, 0, 1, 'UTF-8'), 'UTF-8')
     </nav>
 
     <!-- Usuário e Logout -->
-    <div class="sidebar-user d-flex justify-content-between align-items-center">
+    <div class="sidebar-user d-flex justify-content-between align-items-center mt-auto">
         <div class="d-flex align-items-center gap-2 overflow-hidden">
             <div class="user-avatar flex-shrink-0">
                 <?= e($inicialUsuario) ?>
             </div>
             <div class="user-info text-truncate">
                 <strong class="d-block text-truncate" title="<?= e($nomeUsuario) ?>"><?= e($nomeUsuario) ?></strong>
-                <small class="text-secondary"><?= e($perfilTexto) ?></small>
+                <small class="text-white-50"><?= e($perfilTexto) ?></small>
             </div>
         </div>
 
-        <a href="<?= BASE_URL ?>/logout.php" 
-           class="btn btn-sm btn-outline-danger border-0 flex-shrink-0" 
-           title="Sair do sistema">
+        <a
+            href="<?= BASE_URL ?>/logout.php"
+            class="btn btn-sm btn-outline-danger border-0 flex-shrink-0"
+            title="Sair do sistema"
+        >
             <i class="bi bi-box-arrow-right fs-5"></i>
         </a>
     </div>
 
-</aside>
+</aside>    

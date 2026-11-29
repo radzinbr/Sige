@@ -74,7 +74,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erro = $e->getMessage();
         }
     }
+    
 }
+include __DIR__ . '/../views/layouts/header.php';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
